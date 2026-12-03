@@ -83,9 +83,10 @@ fail tells them apart:**
 | every name, tailnet ones included | seconds after a boot or a tailscaled start | the cold-boot race, above |
 | **public names only** (SERVFAIL); `broker` and `status` still resolve | until tailscaled is fixed and restarted | tailscaled kept no upstream (#473) |
 
-The second leaves `/ready` green: the bus and co-status are tailnet names. The
-first thing it breaks is the nightly backup's upload to GCS. Read its
-signature:
+The second leaves `/ready` green: the bus and co-status are tailnet names, so
+the service's one casualty is the nightly backup's upload to GCS. The host
+loses everything public at once: agent sessions, `gh` and `git`, apt, a `uv
+sync` that downloads. Read its signature:
 
 ```bash
 getent ahosts storage.googleapis.com; echo $?   # 2: the public lookup fails

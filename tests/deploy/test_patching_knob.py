@@ -289,7 +289,7 @@ def test_the_disk_gc_timer_is_quiet_and_outside_the_window() -> None:
 
 
 #: The public name a ``health`` line resolves: the nightly backup's GCS upload,
-#: this host's one public dependency (``src/ops/backup.py``). Tailnet names
+#: the service's one public dependency (``src/ops/backup.py``). Tailnet names
 #: keep resolving when tailscaled loses public DNS, so only a public one
 #: catches it (#473, CannObserv/provisioner#250).
 PUBLIC_NAME = "storage.googleapis.com"

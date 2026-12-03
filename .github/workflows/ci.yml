@@ -137,6 +137,7 @@ jobs:
       #   lists every one ever posted), a page of 100 contexts.
       # - A refused read fails the step under bash -e: loud, never a silent
       #   skip. tests/ci/test_attest_local_gate.py pins it.
+      # - The verdict goes to the log and the run summary (skills#697).
       - name: attest (gate/local)
         id: attest
         env:
@@ -145,7 +146,9 @@ jobs:
         run: |
           n=$(gh api "repos/${{ github.repository }}/commits/$HEAD/status?per_page=100" \
                 --jq '[.statuses[] | select(.context == "gate/local" and .state == "success")] | length')
-          echo "attested=$([ "$n" -gt 0 ] && echo yes || echo no)" >>"$GITHUB_OUTPUT"
+          v=$([ "$n" -gt 0 ] && echo yes || echo no)
+          echo "attested=$v" >>"$GITHUB_OUTPUT"
+          echo "gate/local on $HEAD: attested=$v" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # This job builds no schema — it has no database (see above). The
       # `integration` job below builds it with Base.metadata.create_all
@@ -162,9 +165,9 @@ jobs:
           steps.attest.outputs.attested != 'yes'
           || (github.event_name != 'push' && github.event_name != 'pull_request')
           || startsWith(github.ref, 'refs/tags/')
+          || (github.event_name == 'pull_request' && github.event.pull_request.user.type == 'Bot')
           || (github.event_name == 'pull_request'
-              && (github.event.pull_request.user.type == 'Bot'
-                  || github.event.pull_request.head.repo.full_name != github.repository))
+              && github.event.pull_request.head.repo.full_name != github.repository)
         run: uv run pytest -m "not integration and not live"
 
   # The integration mark (#353): tests that need the test database and nothing
@@ -242,7 +245,9 @@ jobs:
         run: |
           n=$(gh api "repos/${{ github.repository }}/commits/$HEAD/status?per_page=100" \
                 --jq '[.statuses[] | select(.context == "gate/local" and .state == "success")] | length')
-          echo "attested=$([ "$n" -gt 0 ] && echo yes || echo no)" >>"$GITHUB_OUTPUT"
+          v=$([ "$n" -gt 0 ] && echo yes || echo no)
+          echo "attested=$v" >>"$GITHUB_OUTPUT"
+          echo "gate/local on $HEAD: attested=$v" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The test job's pytest `if:`, identical (#456; see there).
       - name: pytest (integration)
@@ -251,9 +256,9 @@ jobs:
           steps.attest.outputs.attested != 'yes'
           || (github.event_name != 'push' && github.event_name != 'pull_request')
           || startsWith(github.ref, 'refs/tags/')
+          || (github.event_name == 'pull_request' && github.event.pull_request.user.type == 'Bot')
           || (github.event_name == 'pull_request'
-              && (github.event.pull_request.user.type == 'Bot'
-                  || github.event.pull_request.head.repo.full_name != github.repository))
+              && github.event.pull_request.head.repo.full_name != github.repository)
         run: uv run pytest -m integration --junitxml=integration-junit.xml
 
       # A self-skipping test (the backup rehearsal without pg_dump, say) passes
@@ -266,9 +271,9 @@ jobs:
           steps.attest.outputs.attested != 'yes'
           || (github.event_name != 'push' && github.event_name != 'pull_request')
           || startsWith(github.ref, 'refs/tags/')
+          || (github.event_name == 'pull_request' && github.event.pull_request.user.type == 'Bot')
           || (github.event_name == 'pull_request'
-              && (github.event.pull_request.user.type == 'Bot'
-                  || github.event.pull_request.head.repo.full_name != github.repository))
+              && github.event.pull_request.head.repo.full_name != github.repository)
         run: uv run python scripts/check_no_skips.py integration-junit.xml
 
   migrations:

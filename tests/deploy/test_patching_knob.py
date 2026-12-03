@@ -288,6 +288,33 @@ def test_the_disk_gc_timer_is_quiet_and_outside_the_window() -> None:
     _assert_quiet_and_outside_the_window(GC_TIMER)
 
 
+#: The public name a ``health`` line resolves: the nightly backup's GCS upload,
+#: this host's one public dependency (``src/ops/backup.py``). Tailnet names
+#: keep resolving when tailscaled loses public DNS, so only a public one
+#: catches it (#473, CannObserv/provisioner#250).
+PUBLIC_NAME = "storage.googleapis.com"
+TAILSCALE_DOC = REPO_ROOT / "docs" / "reference" / "tailscale.md"
+
+
+def test_a_health_line_resolves_a_public_name() -> None:
+    """A patch reboot is a tailscaled start, the one that can lose public DNS
+    (#473): post-boot polls every ``health`` line, so one must need it. A
+    lookup only, with no request: every probe runs it (#423)."""
+    lookups = [w for w in _named("health") if w[:2] == ["getent", "ahosts"]]
+    assert lookups == [["getent", "ahosts", PUBLIC_NAME, ">/dev/null"]], lookups
+    assert "from google.cloud import storage" in (REPO_ROOT / "src/ops/backup.py").read_text()
+
+
+def test_the_dns_triage_names_the_failure_signature() -> None:
+    """The knob's lookup points here; the section reads the two signs."""
+    assert "docs/reference/tailscale.md" in KNOB.read_text()
+    text = TAILSCALE_DOC.read_text()
+    assert "\n## DNS triage\n" in text, "no DNS triage section"
+    section = text.split("\n## DNS triage\n", 1)[1].split("\n## ", 1)[0]
+    for sign in ("resolvconf=openresolv", "dns-read-os-config-failed", "provisioner#250"):
+        assert sign in section, sign
+
+
 def test_no_knob_command_escalates() -> None:
     commands = [" ".join(words) for words in _named("health") + _named("inflight")]
     assert commands, "the knob declares no command"

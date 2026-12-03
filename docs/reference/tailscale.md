@@ -109,9 +109,10 @@ openresolv, and keeps no upstream.
 the trap, by hand or through a metapackage that depends on it (`ubuntu-server`,
 `ubuntu-minimal`), as a patch run could. The next tailscaled start hits it,
 at the latest the patch reboot. So the patching knob's `health` lines include
-that same `getent` of `storage.googleapis.com`. Post-boot polls each `health`
-line until it passes twice in a row, so the race doesn't fail it and this
-does.
+that same `getent` of `storage.googleapis.com`. The post-boot check runs it
+once: a race failure clears on a re-run, this doesn't. The `tailscale` held
+step restarts tailscaled too, and polls it until it passes twice in a row,
+failing past `--health-within`.
 
 **The fix is CannObserv/provisioner#250's standard**, a diversion of the shim
 plus its sensor, once that settles; #473 stays open for it. Until then, **only

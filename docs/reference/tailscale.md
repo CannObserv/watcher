@@ -71,6 +71,63 @@ tailscale status | grep broker      # "direct 16.145.19.221:13487" vs "relay sea
 tailscale netcheck | head -20
 ```
 
+## DNS triage
+
+MagicDNS runs in direct mode here: tailscaled writes `/etc/resolv.conf`
+(`nameserver 100.100.100.100`) and forwards public names upstream. Two
+failures look alike from inside, a name that won't resolve. **Which names
+fail tells them apart:**
+
+| Fails | For how long | Cause |
+|---|---|---|
+| every name, tailnet ones included | seconds after a boot or a tailscaled start | the cold-boot race, above |
+| **public names only** (SERVFAIL); `broker` and `status` still resolve | until tailscaled is fixed and restarted | tailscaled kept no upstream (#473) |
+
+The second leaves `/ready` green: the bus and co-status are tailnet names, so
+the service's one casualty is the nightly backup's upload to GCS. The host
+loses everything public at once: agent sessions, `gh` and `git`, apt, a `uv
+sync` that downloads. Read its signature:
+
+```bash
+getent ahosts storage.googleapis.com; echo $?   # 2: the public lookup fails
+getent ahosts broker                            # still answers
+journalctl -u tailscaled -b | grep 'dns: \['    # "resolvconf=openresolv": failing now
+tailscale status                                # a dns-read-os-config-failed health warning: failing now
+dpkg -S /usr/sbin/resolvconf                    # "systemd-resolved: …": exposed
+```
+
+A healthy start logs `dns: [rc=unknown ret=direct]`.
+
+**The mechanism** (CannObserv/provisioner#250, which took down
+CannObserv/power-map on 2026-12-02): the `systemd-resolved` package ships a
+`/usr/sbin/resolvconf -> resolvectl` shim, present even with the service
+masked. At a start that finds its own `/etc/resolv.conf` still in place,
+tailscaled reads that file's header as resolvconf's, takes the shim for
+openresolv, and keeps no upstream.
+
+**This host is not exposed** (checked 2026-12-03, #473): the image build purged
+`systemd-resolved` on 2026-09-09, and with it the shim. Reinstalling it re-arms
+the trap, by hand or through a metapackage that depends on it (`ubuntu-server`,
+`ubuntu-minimal`), as a patch run could. The next tailscaled start hits it,
+at the latest the patch reboot. So the patching knob's `health` lines include
+that same `getent` of `storage.googleapis.com`. The post-boot check runs it
+once: a race failure clears on a re-run, this doesn't. The `tailscale` held
+step restarts tailscaled too, and polls it until it passes twice in a row,
+failing past `--health-within`.
+
+**The fix is CannObserv/provisioner#250's standard**, a diversion of the shim
+plus its sensor, once that settles; #473 stays open for it. Until then, **only
+with the operator's OK at that time**, the interim diversion measured on
+power-map:
+
+```bash
+sudo dpkg-divert --local --rename --divert /usr/sbin/resolvconf.disabled-by-cannobserv --add /usr/sbin/resolvconf
+sudo systemctl restart tailscaled   # DNS blips for about 2 s; a bus outage for that long
+# revert: the same dpkg-divert with --remove in place of --add, then the restart
+```
+
+It applies only where the shim is present; here there is none to divert.
+
 ## Policy
 
 Two rules matter here and are checked at every policy edit (#296 D3):

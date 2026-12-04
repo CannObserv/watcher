@@ -78,6 +78,10 @@ trap: the skill's `SKILL.md` → *The run*.
 - **`inflight`** is `python -m src.ops.inflight --env-file /etc/watcher/.env`:
   the Procrastinate jobs in `doing`, read-only, as `exedev`, and stdout is the
   count alone. It must print `0` before each step and in the reboot chain.
+- **`health`** is `/health`, `/ready`, and a `getent` of the backup's GCS host:
+  a tailscaled start, the patch reboot's included, can lose public DNS while
+  `/ready` stays green (#473; [reference/tailscale.md](reference/tailscale.md)
+  → *DNS triage*).
 - **A Dependabot runtime bump may ride a run** (#438, #435's precedent):
   merge it, then `bash scripts/co-pypi.sh uv sync --locked`, all before the
   reboot chain, whose restart is then the deploy. Before the reboot, run the

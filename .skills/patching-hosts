@@ -45,6 +45,12 @@ inflight cd /home/exedev/watcher && WATCHER_ALLOW_PRODUCTION_DB=1 .venv/bin/pyth
 # Loopback: uvicorn binds 0.0.0.0:8000. Assert the payload, not the status.
 health curl -sf -m5 http://127.0.0.1:8000/health | jq -e '.status == "ok"'
 health curl -sf -m5 http://127.0.0.1:8000/ready | jq -e '.status == "ready" and .db and .queue'
+# Public DNS, which a tailscaled start can lose while tailnet names still
+# resolve, so /ready stays green (#473, CannObserv/provisioner#250). The
+# reboot is such a start. The name is the nightly backup's GCS upload, the
+# service's one public dependency. A lookup only, no request. Triage:
+# docs/reference/tailscale.md, DNS triage.
+health getent ahosts storage.googleapis.com >/dev/null
 
 # --- the data store -------------------------------------------------------
 # The cluster holds watcher, watcher_dev and watcher_test. Only watcher is

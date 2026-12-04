@@ -319,8 +319,10 @@ a **link stub**, not a clone:
 /home/exedev/<sibling>/.socraticode.json    →  { "projectId": "<sibling>" }
 ```
 
-All four siblings are stubs on this VM, each with a `README.md` saying so, and hits come
-back with real paths and line numbers. No server restart is needed after a swap — every
+All four siblings are stubs on this VM, and hits come back with real paths and line
+numbers. A stub holds **that one file and nothing else**: the daily health check names any
+other file in a link's directory as "a full checkout where a one-file stub would do" (#476
+removed the `README.md` each stub used to carry). No server restart is needed after a swap — every
 search re-reads each linked `.socraticode.json` from disk.
 
 **Why a stub, not a clone: clone drift, measured here.** A clone carries the sibling's

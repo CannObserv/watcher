@@ -38,14 +38,14 @@ INSTALLED_UNIT = Path("/etc/systemd/system/watcher.service")
 ATTESTING_JOBS = ("test", "integration")
 ALWAYS_RUN_JOBS = ("lint", "migrations")
 
-# attestation.md's `if:`, verbatim (gregoryfoster/skills be7c5809).
+# attestation.md's `if:`, verbatim: flat since gregoryfoster/skills#697 (#477).
 REFERENCE_IF = """
 steps.attest.outputs.attested != 'yes'
 || (github.event_name != 'push' && github.event_name != 'pull_request')
 || startsWith(github.ref, 'refs/tags/')
+|| (github.event_name == 'pull_request' && github.event.pull_request.user.type == 'Bot')
 || (github.event_name == 'pull_request'
-    && (github.event.pull_request.user.type == 'Bot'
-        || github.event.pull_request.head.repo.full_name != github.repository))
+    && github.event.pull_request.head.repo.full_name != github.repository)
 """
 
 REPO = "CannObserv/watcher"

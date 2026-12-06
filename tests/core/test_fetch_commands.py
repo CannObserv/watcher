@@ -554,6 +554,7 @@ class TestFetchPolicyRefusal:
             fetch_headers=fetch_headers,
             fetch_credential_headers=fetch_credential_headers,
             render=render,
+            wait=None,
         )
 
     @pytest.mark.parametrize("render", [None, "http", "browser"])

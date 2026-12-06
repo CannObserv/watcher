@@ -177,7 +177,7 @@ def fetch_policy_refusal(
     fetch_headers: dict | None,
     fetch_credential_headers: dict | None,
     render: str | None,
-    wait: dict | None = None,
+    wait: dict | None,
 ) -> str | None:
     """Why this policy cannot go on a command under ``render``, or ``None``.
 

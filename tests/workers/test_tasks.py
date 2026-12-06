@@ -235,8 +235,14 @@ class TestScheduleTickBadInterval:
             defer_calls, _ = await _run_tick(db_session, monkeypatch, self.NOW)
 
         assert [c["watched_item_id"] for c in defer_calls] == [str(good.id)]
-        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        warnings = [r for r in caplog.records if "unschedulable interval" in r.getMessage()]
         assert len(warnings) == 1
+        assert warnings[0].levelno == logging.WARNING
+        assert [
+            r
+            for r in caplog.records
+            if r.name == tasks_mod.__name__ and r.levelno >= logging.WARNING
+        ] == warnings
         assert warnings[0].watched_item_id == str(bad.id)
         assert warnings[0].interval == repr("1000000000d")
         assert all("example.com" not in str(v) for v in vars(warnings[0]).values())

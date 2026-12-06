@@ -186,10 +186,11 @@ def fetch_policy_refusal(
     ``ContentFetchCommandEmit`` over the merged set and ``wait`` — the same rules
     the publish meets, so a row minted after this passes cannot raise there.
     A ``wait`` alone is still probed (#486): skipping it would mint a row that
-    raises at every publish and holds the open-command gate shut, #457's wedge. The validators
-    are left out of the probe: under ``browser`` none is replayed, under ``http``
-    the Emit refuses none, and policy may name none (above), so they cannot
-    change the verdict.
+    raises at every publish and holds the open-command gate shut, #457's wedge.
+
+    The validators are left out of the probe: under ``browser`` none is
+    replayed, under ``http`` the Emit refuses none, and policy may name none
+    (above), so they cannot change the verdict.
 
     Never a header value: the Emit is built with ``hide_input_in_errors``
     (cannobserv#577), and its messages name headers and the reference rule. A

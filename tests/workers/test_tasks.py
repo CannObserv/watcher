@@ -247,6 +247,20 @@ class TestScheduleTickBadInterval:
         assert warnings[0].interval == repr("1000000000d")
         assert all("example.com" not in str(v) for v in vars(warnings[0]).values())
 
+    async def test_any_other_error_still_fails_the_tick(self, db_session, monkeypatch):
+        """#487 CR 2: the guard is for a bad *value* only. Anything else — a DB or
+        session failure, a bug — must fail the tick loudly, not skip every item."""
+        wi = await make_watched_item(db_session)
+        wi.announced_schedule_config = {"interval": "1h"}
+        wi.last_checked_at = self.NOW - timedelta(hours=2)
+        await db_session.commit()
+        monkeypatch.setattr(
+            tasks_mod, "compute_next_check", MagicMock(side_effect=RuntimeError("boom"))
+        )
+
+        with pytest.raises(RuntimeError, match="boom"):
+            await _run_tick(db_session, monkeypatch, self.NOW)
+
 
 class TestScheduleTickInactiveDomain:
     """schedule_tick excludes WatchedItems whose primary domain is inactive."""

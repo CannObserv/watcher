@@ -281,6 +281,35 @@ class TestFailureFacts:
         assert fail.calls == []
 
 
+class TestWaitTimeout:
+    """#486: ``wait_timeout`` (cannobserv#820) needs no code of its own.
+
+    A browser fetch whose ``wait`` is still unmet at Replicator's bound stores
+    nothing. It is a terminal reason other than ``not_modified``, so it takes the
+    generic failure path, and must never reach the blob or the 304 apply.
+    """
+
+    async def test_a_terminal_wait_timeout_is_a_failure_never_a_blob(self, db_session):
+        _, row = await _issued_row(db_session)
+        blob, fail, unchanged = _DeferSpy(), _DeferSpy(), _DeferSpy()
+
+        outcome = await process_fact_message(
+            db_session,
+            _failure_for(row, reason="wait_timeout", status_code=None),
+            defer_blob=blob,
+            defer_failure=fail,
+            defer_not_modified=unchanged,
+        )
+
+        assert outcome == "failure_recorded"
+        assert row.status == FetchCommandStatus.FAILED
+        assert row.failure_reason == "wait_timeout"
+        assert row.blob_uri is None
+        assert row.content_fingerprint is None
+        assert fail.calls == [row.command_id]
+        assert blob.calls == unchanged.calls == []
+
+
 class TestUnrecognisedFailureReasons:
     """``reason`` is a stable-but-additive token, so an unknown one is opaque.
 

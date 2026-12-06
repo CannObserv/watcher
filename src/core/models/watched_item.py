@@ -217,6 +217,12 @@ class WatchedItem(Base, TimestampMixin):
     fetch_credential_headers: Mapped[dict | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True, default=None
     )
+    # The registry's wait condition for the source (#486, cannobserv#820): a
+    # ``CaptureWait`` map, mirrored verbatim by the reconcile. NULL is no
+    # condition, so Replicator stores at the load event. Sendable only under
+    # ``render="browser"``; a ``wait`` Watcher cannot send is stored too, and the
+    # issue path refuses to fetch with it, as it does an unsendable header set.
+    wait: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True, default=None)
 
     # Plain unique index since #251 — the column is NOT NULL, so the partial
     # predicate that used to exempt bare rows has nothing left to exempt.

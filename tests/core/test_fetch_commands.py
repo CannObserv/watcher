@@ -431,9 +431,10 @@ class TestRenderMode:
 
     async def test_a_null_row_frame_is_unchanged(self, db_session):
         # Wire continuity: every item is NULL at the deploy, and its frame is
-        # what was sent before #414, plus the two nulls co-core added since:
-        # ``render`` (#414) and ``credential_headers`` (co-core 0.51.1, #457).
-        # Both decode on every consumer (``extra="ignore"``).
+        # what was sent before #414, plus the three nulls co-core added since:
+        # ``render`` (#414), ``credential_headers`` (co-core 0.51.1, #457) and
+        # ``wait`` (co-core 0.54.2, #486). All decode on every consumer
+        # (``extra="ignore"``).
         wi = await make_watched_item(db_session, primary_url="https://lcb.wa.gov/notices")
         row = await create_fetch_command(db_session, wi, now=NOW)
         client = fakeredis.FakeAsyncRedis()
@@ -448,7 +449,8 @@ class TestRenderMode:
             f'"command_id":"{row.command_id}","url":"https://lcb.wa.gov/notices",'
             f'"info_source_id":"{wi.archiver_info_source_id}",'
             '"headers":{"user-agent":"watcher/0.1.0"},'
-            '"timeout_seconds":null,"render":null,"credential_headers":null}'
+            '"timeout_seconds":null,"render":null,"credential_headers":null,'
+            '"wait":null}'
         )
 
     async def test_a_browser_row_frame(self, db_session):
@@ -467,7 +469,8 @@ class TestRenderMode:
             f'"command_id":"{row.command_id}","url":"https://lcb.wa.gov/notices",'
             f'"info_source_id":"{wi.archiver_info_source_id}",'
             '"headers":{"user-agent":"watcher/0.1.0"},'
-            '"timeout_seconds":null,"render":"browser","credential_headers":null}'
+            '"timeout_seconds":null,"render":"browser","credential_headers":null,'
+            '"wait":null}'
         )
 
 
@@ -679,3 +682,156 @@ class TestFetchPolicyOnTheCommand:
         wi = await self._item(db_session, render="browser", fetch_headers={"Accept": "text/html"})
         with pytest.raises(UnsendableFetchPolicy):
             await create_fetch_command(db_session, wi, now=NOW)
+
+
+# ---------------------------------------------------------------------------
+# #486: the source's wait condition (``RegistryAnnouncementState.wait``,
+# cannobserv#820, co-core 0.54.2) carried onto ``ContentFetchCommand.wait``.
+# ---------------------------------------------------------------------------
+
+NETWORKIDLE = {"kind": "networkidle"}
+
+
+class TestWaitRefusal:
+    """``wait`` goes through the probe: the Emit's ``CaptureWaitEmit`` shape and
+    its browser-only rule. **The early return** (#457's wedge): a ``wait``-only
+    policy, with no header map, must still be probed."""
+
+    def _refusal(self, wait, render, fetch_headers=None):
+        return fetch_policy_refusal(
+            fetch_headers=fetch_headers,
+            fetch_credential_headers=None,
+            render=render,
+            wait=wait,
+        )
+
+    @pytest.mark.parametrize(
+        "wait",
+        [
+            NETWORKIDLE,
+            {"kind": "selector", "selector": "#bills table"},
+            {"kind": "delay", "seconds": 2.5},
+        ],
+    )
+    def test_each_kind_under_browser_is_sendable(self, wait):
+        assert self._refusal(wait, "browser") is None
+
+    def test_browser_with_its_user_agent_and_a_wait_is_sendable(self):
+        assert self._refusal(NETWORKIDLE, "browser", fetch_headers={"User-Agent": "co/1"}) is None
+
+    @pytest.mark.parametrize("render", [None, "http"])
+    def test_a_wait_off_browser_is_refused(self, render):
+        # The early return would have passed this: no header map at all.
+        refusal = self._refusal(NETWORKIDLE, render)
+
+        assert refusal is not None
+        assert "wait" in refusal
+
+    @pytest.mark.parametrize(
+        "wait",
+        [
+            {"kind": "domcontentloaded"},  # an unknown kind
+            {"kind": "selector"},  # no selector
+            {"kind": "selector", "selector": "   "},  # a blank selector
+            {"kind": "delay"},  # no seconds
+            {"kind": "delay", "seconds": 0},
+            {"kind": "delay", "seconds": -1},
+            {"kind": "delay", "seconds": float("inf")},
+            {"kind": "delay", "seconds": "x"},
+            {"kind": "networkidle", "seconds": 3},  # a field the kind does not use
+            {"kind": "networkidle", "timeout_seconds": 3},  # an unknown key
+            {},
+        ],
+    )
+    def test_a_malformed_wait_is_refused(self, wait):
+        assert self._refusal(wait, "browser") is not None
+
+    def test_a_header_refusal_still_names_the_headers_first(self):
+        # co-core runs the wait rule after every header rule.
+        refusal = self._refusal(NETWORKIDLE, "browser", fetch_headers={"Accept": "a"})
+
+        assert refusal is not None
+        assert "accept" in refusal.lower()
+
+
+@_integration
+class TestWaitOnTheCommand:
+    """Snapshotted on the row at issue, sent from the row, refused before a row."""
+
+    async def _item(self, db_session, **kwargs):
+        return await make_watched_item(
+            db_session, primary_url="https://app.leg.wa.gov/billinfo/prefiled.aspx", **kwargs
+        )
+
+    async def test_the_wait_is_snapshotted_as_a_copy(self, db_session):
+        announced = {"kind": "selector", "selector": "#bills"}
+        wi = await self._item(db_session, render="browser", wait=announced)
+        row = await create_fetch_command(db_session, wi, now=NOW)
+        await db_session.flush()
+
+        assert row.wait == announced
+        assert row.wait is not wi.wait
+
+    async def test_the_frame_carries_the_wait(self, db_session):
+        wi = await self._item(db_session, render="browser", wait=NETWORKIDLE)
+        row = await create_fetch_command(db_session, wi, now=NOW)
+        client = fakeredis.FakeAsyncRedis()
+
+        await publish_fetch_command(client, row, now=NOW)
+
+        (message,) = await _decode_commands(client)
+        assert message.payload.render == "browser"
+        assert message.payload.wait is not None
+        assert message.payload.wait.kind == "networkidle"
+        (payload,) = await _raw_payloads(client)
+        # The Emit canonicalizes the map: every field, unused ones null.
+        assert payload.endswith(
+            '"render":"browser","credential_headers":null,'
+            '"wait":{"kind":"networkidle","selector":null,"seconds":null}}'
+        )
+
+    async def test_no_wait_sends_null(self, db_session):
+        wi = await self._item(db_session, render="browser")
+        row = await create_fetch_command(db_session, wi, now=NOW)
+        client = fakeredis.FakeAsyncRedis()
+
+        await publish_fetch_command(client, row, now=NOW)
+
+        assert row.wait is None
+        (message,) = await _decode_commands(client)
+        assert message.payload.wait is None
+
+    async def test_a_republish_is_byte_identical_after_the_wait_moves(self, db_session):
+        wi = await self._item(db_session, render="browser", wait={"kind": "delay", "seconds": 4})
+        row = await create_fetch_command(db_session, wi, now=NOW)
+        await db_session.flush()
+        client = fakeredis.FakeAsyncRedis()
+        await publish_fetch_command(client, row, now=NOW)
+
+        wi.wait = NETWORKIDLE
+        await db_session.flush()
+        await publish_fetch_command(client, row, now=NOW)
+
+        first, second = await _raw_payloads(client)
+        assert first == second
+        assert '"wait":{"kind":"delay","selector":null,"seconds":4.0}' in first
+
+    @pytest.mark.parametrize(
+        ("render", "wait"),
+        [
+            (None, NETWORKIDLE),
+            ("http", NETWORKIDLE),
+            ("browser", {"kind": "domcontentloaded"}),
+            ("browser", {"kind": "delay", "seconds": -1}),
+        ],
+    )
+    async def test_an_unsendable_wait_raises_and_mints_no_row(self, db_session, render, wait):
+        # #457's wedge: a row minted with it would raise at every publish and
+        # hold the open-command gate shut.
+        wi = await self._item(db_session, render=render, wait=wait)
+
+        with pytest.raises(UnsendableFetchPolicy):
+            await create_fetch_command(db_session, wi, now=NOW)
+        await db_session.flush()
+
+        assert await get_open_command(db_session, wi.id) is None

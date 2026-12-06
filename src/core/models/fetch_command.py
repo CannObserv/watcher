@@ -191,6 +191,10 @@ class FetchCommand(Base, TimestampMixin):
     fetch_credential_headers: Mapped[dict | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True, default=None
     )
+    # The item's wait condition at the occasion (#486), snapshotted like the
+    # header policy and checked sendable with it before the row exists. The
+    # publish sends ``CaptureWaitEmit``'s dump of it. NULL is no condition.
+    wait: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True, default=None)
 
     # --- fact fields (upserted by the content.blobs consumer) ---
     fact_at: Mapped[datetime | None] = mapped_column(

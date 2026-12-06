@@ -327,6 +327,51 @@ republishes byte-identical.
 With no policy the frame is the pre-#457 one plus `"credential_headers":null`,
 which every co-core decodes.
 
+### Wait condition on the command (#486)
+
+Archiver announces each source's wait condition on `info.registry` (`wait`,
+co-core 0.54.2, cannobserv#820, [REGISTRY.md](REGISTRY.md)): what a
+`render="browser"` page must reach before Replicator stores it. The grammar is
+co-core's `CaptureWait`: `networkidle`, `selector` (a CSS selector, visible),
+or `delay` (`seconds`). NULL means none, so Replicator stores at the load event,
+the pre-#486 behaviour. It's for pages that render after `load`: a Blazor
+Server page fed over SignalR, stored at `load`, flips between full, partial and
+empty.
+
+- **Snapshotted like the header maps.** `create_fetch_command` copies the
+  item's map onto the row, and `publish_fetch_command` sends it as
+  `ContentFetchCommand.wait`, so the sweep republishes byte-identical. The Emit
+  sends its canonical dump, with all three keys: `{"kind":"networkidle"}` goes
+  out as `{"kind":"networkidle","selector":null,"seconds":null}`. With no `wait`,
+  every frame ends `"wait":null`.
+- **It's part of the policy `fetch_policy_refusal` checks.** A `wait` beside any
+  `render` but `browser`, or one `CaptureWaitEmit` refuses (an unknown kind, a
+  blank selector, a `seconds` that isn't positive and finite, a field the kind
+  doesn't use, an unknown key), blocks the fetch as `fetch_policy_unsendable`,
+  the same way an unsendable header set does. **A `wait` alone is probed.** The
+  early return skips the probe only when both maps and `wait` are empty.
+  Skipping a `wait`-only policy would mint a row that raises at every publish
+  and holds the open-command gate shut, which is #457's wedge.
+- **`wait_timeout` needs no code here.** A condition still unmet at
+  Replicator's bound fails the fetch, and nothing is stored. It's a terminal
+  reason other than `not_modified`, so it takes `apply_fetch_failure` (ERROR
+  health, a `check.fetch_failed` audit, one `watch_error` on the edge) and never
+  becomes a revision.
+- **Two `invalid_request_options` forms the probe can't see:** a `delay` over
+  Replicator's bound (30 s per stage by default, per CannObserv/replicator#285;
+  Watcher sends no `timeout_seconds`), and a selector Replicator's browser can't parse, which it
+  refuses only after the request. Both take the ordinary
+  `invalid_request_options` apply, which clears the stored validators: harmless,
+  since none replays under `browser`. **They don't heal.** The item fails every
+  cycle until Archiver changes the `wait`. The warning carries `wait_kind`, so
+  the cause can be traced. Watcher doesn't hard-code the bound, which is a knob
+  on Replicator's host.
+- **A `wait` change is a fingerprint discontinuity, and Watcher does nothing
+  about it.** The first fetch after the change can differ from the last, as a
+  `render` flip's can. Archiver flags it on its side (archiver
+  `src/core/fetch_commands.py`, #457 D3), and Watcher just announces the
+  revision.
+
 ## Registry linkage (#251) — every WatchedItem is an InfoItem being watched
 
 `archiver_info_item_id` and `archiver_info_source_id` are both **NOT NULL**;

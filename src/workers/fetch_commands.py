@@ -650,6 +650,13 @@ async def apply_fetch_failure(command_id: str) -> dict:
             # transition and a watch_error fact. Forgetting the pair makes the next
             # command unconditional, which is self-healing; every other reason
             # says nothing about our validators and leaves them alone.
+            #
+            # A ``wait`` can be refused here too (#486), in the two forms the
+            # issue-side probe cannot see: a ``delay`` over Replicator's bound,
+            # and a selector its browser cannot parse. That does not heal: the
+            # item fails every cycle until Archiver changes the ``wait``. The
+            # bound is a knob on Replicator's host, so it is not checked here;
+            # ``wait_kind`` makes the cause attributable from this line.
             logger.warning(
                 "command refused for its request options — clearing stored validators",
                 extra={
@@ -657,6 +664,7 @@ async def apply_fetch_failure(command_id: str) -> dict:
                     "watched_item_id": str(watched_item.id),
                     "request_etag": row.request_etag,
                     "request_last_modified": row.request_last_modified,
+                    "wait_kind": (row.wait or {}).get("kind"),
                     "detail": row.failure_detail,
                 },
             )

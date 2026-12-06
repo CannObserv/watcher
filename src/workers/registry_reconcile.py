@@ -57,10 +57,16 @@ refuses to fetch with it and records ``fetch_policy_unsendable``
 headers — never a value — so the cause is attributable before the first tick.
 Archiver's producer refuses every such set, so this is for a buggy or older one.
 
+*``wait`` is stored verbatim too* (#486, cannobserv#820), by the same rule: it is
+a map with many bad shapes, so it is stored, refused at issue as
+``fetch_policy_unsendable``, and named at reconcile by the same WARNING. ``None``
+alone stores NULL (no condition: store at ``load``); ``{}`` is a ``wait`` with
+no ``kind``, stored and refused, not read as none.
+
 *Watcher owns what Archiver does not.* The announcement is authoritative for
-exactly eight columns — ``archiver_info_source_id``, ``effective_url``,
+exactly nine columns — ``archiver_info_source_id``, ``effective_url``,
 ``source_specs``, ``announced_schedule_config``, ``is_active``, ``render``,
-``fetch_headers``, ``fetch_credential_headers`` — plus
+``fetch_headers``, ``fetch_credential_headers``, ``wait`` — plus
 ``domain_name`` and its denormalized state, and only when the host actually
 moves. Everything else is Watcher's and survives: health, timings,
 ``domain_suspended``, media type, validators, audit rows.
@@ -181,6 +187,7 @@ _ANNOUNCED_COLUMNS = (
     "render",
     "fetch_headers",
     "fetch_credential_headers",
+    "wait",
 )
 
 
@@ -329,14 +336,17 @@ async def reconcile_announcement(session, payload: RegistryAnnouncementState) ->
     # here by its headers alone: the issue path refuses to fetch with it.
     row.fetch_headers = _announced_policy(payload.fetch_headers)
     row.fetch_credential_headers = _announced_policy(payload.fetch_credential_headers)
+    # Verbatim, `{}` included (#486): only `None` means no condition.
+    row.wait = dict(payload.wait) if payload.wait is not None else None
     refusal = fetch_policy_refusal(
         fetch_headers=row.fetch_headers,
         fetch_credential_headers=row.fetch_credential_headers,
         render=row.render,
+        wait=row.wait,
     )
     if refusal is not None:
         logger.warning(
-            "announced fetch-header policy cannot be sent — the item's checks will "
+            "announced fetch policy cannot be sent — the item's checks will "
             "fail as fetch_policy_unsendable until it is corrected",
             extra={"info_item_id": key, "generation": payload.generation, "detail": refusal},
         )

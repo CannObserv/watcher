@@ -53,6 +53,10 @@ no validator replays under `browser` —
 `fetch_headers` / `fetch_credential_headers` (#457 — the source's announced
 fetch-header policy, verbatim, NULL for none; snapshotted onto each command and
 merged into its `headers` / `credential_headers` —
+[CONTENT-PIPELINE.md](CONTENT-PIPELINE.md)); `wait` (#486 — the source's
+announced wait condition, a `CaptureWait` map stored verbatim, NULL for none,
+i.e. store at `load`; snapshotted onto each command and sent as
+`ContentFetchCommand.wait`, under `browser` only —
 [CONTENT-PIPELINE.md](CONTENT-PIPELINE.md)). **Schedule resolution is announced, else the system default (#375, F2).**
 `resolved_schedule_config` (`src/core/scheduling/resolution.py`) returns
 `announced_schedule_config` when set (an explicit `{}` passes through as "no

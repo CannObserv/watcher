@@ -82,7 +82,10 @@ the domain cadence copy beside it went with its column (#380).
 resolves every item in one task, so an unparseable stored interval would raise
 out of `compute_next_check` and stop scheduling for the whole system. The API's
 write-boundary check (`validate_optional_schedule_config`, #205) went with
-`/api/v1` (#378).
+`/api/v1` (#378). An interval past `timedelta`'s range falls back like an
+unparseable one; one that parses but lands past year 9999 is stored and never
+due. Behind both, the tick skips any item whose interval still raises, with a
+WARNING (#487).
 
 Per-domain cadence was `Domain.default_schedule_config`, inert since F2 (#375);
 #380 dropped it with `Domain.min_interval` (the politeness floor), `notes` and

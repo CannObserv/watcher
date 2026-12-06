@@ -459,6 +459,27 @@ class TestCadence:
         assert wi.announced_schedule_config is None  # fell back to the local chain
         assert resolved_schedule_config(wi) == {"interval": "1d"}  # system default
 
+    async def test_an_out_of_range_interval_falls_back_like_an_unparseable_one(
+        self, db_session, caplog
+    ):
+        """#487: past ``timedelta``'s range raised ``OverflowError``, which escaped
+        the parse guard and failed — then dropped — the whole announcement. Now
+        it stores NULL and the system default applies, with the same WARNING."""
+        info_item_id = ULID()
+        with caplog.at_level(logging.WARNING):
+            outcome = await reconcile_announcement(
+                db_session,
+                _announcement(
+                    info_item_id, watch_spec={"schema_version": 1, "interval": "1000000000d"}
+                ),
+            )
+
+        assert outcome == "created"
+        wi = await _get(db_session, info_item_id)
+        assert wi.announced_schedule_config is None
+        assert resolved_schedule_config(wi) == SYSTEM_DEFAULT_SCHEDULE_CONFIG
+        assert [r for r in caplog.records if "unparseable announced interval" in r.getMessage()]
+
     async def test_a_non_dict_watch_spec_does_not_raise(self, db_session):
         """`watch_spec` is an untyped document by contract; a consumer that cannot
         parse it must keep its own cadence rather than die."""

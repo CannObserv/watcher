@@ -29,6 +29,14 @@ class TestParseInterval:
         with pytest.raises(ValueError, match="Invalid interval"):
             parse_interval("abc")
 
+    @pytest.mark.parametrize("value", ["1000000000d", f"{10**40}s", f"{10**40}m"])
+    def test_out_of_range_is_invalid_not_overflow(self, value):
+        """#487: grammatical but past ``timedelta``'s range. ``OverflowError`` escaped
+        the reconcile's ``(TypeError, ValueError)`` guard and failed the
+        announcement; as a ``ValueError`` it falls back like any unparseable value."""
+        with pytest.raises(ValueError, match="out of range"):
+            parse_interval(value)
+
 
 class TestComputeNextCheck:
     def test_no_previous_check_returns_now(self):
@@ -58,6 +66,17 @@ class TestComputeNextCheck:
         result = compute_next_check(schedule_config={}, last_checked_at=last, now=now)
         expected = last + timedelta(days=1)
         assert result == expected
+
+    def test_an_interval_past_year_9999_is_not_due(self):
+        """#487: ``2932896d`` parses, but ``last_checked_at + interval`` passes
+        ``datetime.max``. Not due — and comparable with an aware ``now``, since a
+        naive clamp would only trade the ``OverflowError`` for a ``TypeError``."""
+        now = datetime(2026, 12, 6, tzinfo=UTC)
+        result = compute_next_check(
+            schedule_config={"interval": "2932896d"}, last_checked_at=now, now=now
+        )
+        assert result.tzinfo is not None
+        assert result > now
 
 
 class TestProfileEvaluationIsGone:

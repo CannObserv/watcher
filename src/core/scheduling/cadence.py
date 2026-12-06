@@ -20,6 +20,10 @@ def parse_interval(value: str | None) -> timedelta:
     """Parse a human-readable interval string to timedelta.
 
     Supported: '30s', '15m', '6h', '1d'. Returns daily default for None.
+
+    Raises ``ValueError`` for anything else, including a grammatical amount past
+    ``timedelta``'s range (#487): the reconcile treats both alike, so an absurd
+    announced interval gets the default cadence, not "never".
     """
     if value is None:
         return DEFAULT_INTERVAL
@@ -28,7 +32,10 @@ def parse_interval(value: str | None) -> timedelta:
         raise ValueError(f"Invalid interval: {value!r}. Use format like '30s', '15m', '6h', '1d'.")
     amount = int(match.group(1))
     unit = INTERVAL_UNITS[match.group(2)]
-    return timedelta(**{unit: amount})
+    try:
+        return timedelta(**{unit: amount})
+    except OverflowError as e:
+        raise ValueError(f"Interval out of range: {value!r}.") from e
 
 
 def compute_next_check(
@@ -37,12 +44,19 @@ def compute_next_check(
     now: datetime | None = None,
 ) -> datetime:
     """Compute when a watch should next be checked: ``last_checked_at`` plus the
-    config's interval, clamped to ``now`` when overdue or never checked."""
+    config's interval, clamped to ``now`` when overdue or never checked.
+
+    A sum past year 9999 is never due (#487): it clamps to an *aware*
+    ``datetime.max``, since a naive one would raise ``TypeError`` against ``now``.
+    """
     now = now or datetime.now(UTC)
     interval = parse_interval(schedule_config.get("interval"))
     if last_checked_at is None:
         return now
-    next_due = last_checked_at + interval
+    try:
+        next_due = last_checked_at + interval
+    except OverflowError:
+        return datetime.max.replace(tzinfo=UTC)
     if next_due <= now:
         return now
     return next_due

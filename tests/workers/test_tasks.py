@@ -209,6 +209,59 @@ class TestScheduleTickAggregation:
         assert defer_calls == []
 
 
+class TestScheduleTickBadInterval:
+    """#487: one item's interval must never stop the tick for every other item."""
+
+    NOW = datetime(2026, 12, 6, 12, 0, 0, tzinfo=UTC)
+
+    async def test_one_bad_item_is_skipped_and_the_rest_deferred(
+        self, db_session, monkeypatch, caplog
+    ):
+        # Past year 9999 once added: not due, silently (no guard involved).
+        far = await make_watched_item(db_session, primary_url="https://far.example.com")
+        far.announced_schedule_config = {"interval": "2932896d"}
+        far.last_checked_at = self.NOW
+        # Past timedelta's range. The reconcile refuses it, so only a direct write
+        # stores it — the per-item guard's case: WARNING, skip, carry on.
+        bad = await make_watched_item(db_session, primary_url="https://bad.example.com")
+        bad.announced_schedule_config = {"interval": "1000000000d"}
+        bad.last_checked_at = self.NOW - timedelta(days=2)
+        good = await make_watched_item(db_session, primary_url="https://good.example.com")
+        good.announced_schedule_config = {"interval": "1h"}
+        good.last_checked_at = self.NOW - timedelta(hours=2)
+        await db_session.commit()
+
+        with caplog.at_level(logging.WARNING):
+            defer_calls, _ = await _run_tick(db_session, monkeypatch, self.NOW)
+
+        assert [c["watched_item_id"] for c in defer_calls] == [str(good.id)]
+        warnings = [r for r in caplog.records if "unschedulable interval" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].levelno == logging.WARNING
+        assert [
+            r
+            for r in caplog.records
+            if r.name == tasks_mod.__name__ and r.levelno >= logging.WARNING
+        ] == warnings
+        assert warnings[0].watched_item_id == str(bad.id)
+        assert warnings[0].interval == repr("1000000000d")
+        assert all("example.com" not in str(v) for v in vars(warnings[0]).values())
+
+    async def test_any_other_error_still_fails_the_tick(self, db_session, monkeypatch):
+        """#487 CR 2: the guard is for a bad *value* only. Anything else — a DB or
+        session failure, a bug — must fail the tick loudly, not skip every item."""
+        wi = await make_watched_item(db_session)
+        wi.announced_schedule_config = {"interval": "1h"}
+        wi.last_checked_at = self.NOW - timedelta(hours=2)
+        await db_session.commit()
+        monkeypatch.setattr(
+            tasks_mod, "compute_next_check", MagicMock(side_effect=RuntimeError("boom"))
+        )
+
+        with pytest.raises(RuntimeError, match="boom"):
+            await _run_tick(db_session, monkeypatch, self.NOW)
+
+
 class TestScheduleTickInactiveDomain:
     """schedule_tick excludes WatchedItems whose primary domain is inactive."""
 

@@ -106,8 +106,9 @@ class UnsendableFetchPolicy(ValueError):
 
     The policy is the header maps (#457) and the wait condition (#486).
 
-    The message names headers, never a value: it reaches the log, the audit
-    row and nothing else.
+    The message names headers, never a header value: it reaches the log, the
+    audit row and nothing else. A ``wait`` refusal may quote the announced
+    ``kind``, which is a grammar token, not a secret.
     """
 
 
@@ -190,8 +191,10 @@ def fetch_policy_refusal(
     the Emit refuses none, and policy may name none (above), so they cannot
     change the verdict.
 
-    Names only, never a value: the Emit is built with ``hide_input_in_errors``
-    (cannobserv#577), and its messages name headers and the reference rule.
+    Never a header value: the Emit is built with ``hide_input_in_errors``
+    (cannobserv#577), and its messages name headers and the reference rule. A
+    ``wait`` tag error quotes the announced ``kind`` (pydantic puts the tag in
+    the message), which is a grammar token, not a secret.
     """
     plain = fetch_headers or {}
     credentials = fetch_credential_headers or {}

@@ -279,17 +279,17 @@ async def fail_unsendable_policy(
     detail: str,
     check_command_id: str | None = None,
 ) -> None:
-    """Record a check that issued no command: the policy cannot be sent (#457).
+    """Record a check that issued no command: the policy cannot be sent (#457, #486).
 
     Draft B's safe default, decision 2: never fetch without the credential, or
     with a stale one. ``record_check_failure`` gives ERROR health with
     ``fetch_policy_unsendable``, an audit row, one ``watch_error`` on the edge,
     and a stamped ``last_checked_at`` — so the next try waits for the item's
-    cadence, and a corrected announcement heals it then. ``detail`` names
-    headers, never a value (``fetch_policy_refusal``).
+    cadence, and a corrected announcement heals it then. ``detail`` names the
+    headers or ``wait``, never a header value (``fetch_policy_refusal``).
     """
     logger.warning(
-        "fetch-header policy cannot be sent — failing the check without a fetch",
+        "fetch policy cannot be sent — failing the check without a fetch",
         extra={"watched_item_id": str(watched_item.id), "detail": detail},
     )
     await record_check_failure(

@@ -480,6 +480,17 @@ class TestCadence:
         assert resolved_schedule_config(wi) == SYSTEM_DEFAULT_SCHEDULE_CONFIG
         assert [r for r in caplog.records if "unparseable announced interval" in r.getMessage()]
 
+    async def test_a_trailing_newline_interval_is_not_stored(self, db_session):
+        """#487 CR 1: ``"1d\\n"`` matched ``^…$`` and was stored verbatim, then
+        republished as ``applied_interval``. Strict grammar sends it to the fallback."""
+        info_item_id = ULID()
+        await reconcile_announcement(
+            db_session,
+            _announcement(info_item_id, watch_spec={"schema_version": 1, "interval": "1d\n"}),
+        )
+
+        assert (await _get(db_session, info_item_id)).announced_schedule_config is None
+
     async def test_a_non_dict_watch_spec_does_not_raise(self, db_session):
         """`watch_spec` is an untyped document by contract; a consumer that cannot
         parse it must keep its own cadence rather than die."""

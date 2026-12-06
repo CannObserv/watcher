@@ -12,7 +12,9 @@ import re
 from datetime import UTC, datetime, timedelta
 
 DEFAULT_INTERVAL = timedelta(days=1)
-INTERVAL_PATTERN = re.compile(r"^(\d+)([smhd])$")
+# ASCII digits, whole string (#487): `$` admits a trailing newline and `\d` any
+# Unicode digit, both of which `int` would then parse. Use with `fullmatch`.
+INTERVAL_PATTERN = re.compile(r"([0-9]+)([smhd])")
 INTERVAL_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 
 
@@ -27,7 +29,7 @@ def parse_interval(value: str | None) -> timedelta:
     """
     if value is None:
         return DEFAULT_INTERVAL
-    match = INTERVAL_PATTERN.match(value)
+    match = INTERVAL_PATTERN.fullmatch(value)
     if not match:
         raise ValueError(f"Invalid interval: {value!r}. Use format like '30s', '15m', '6h', '1d'.")
     amount = int(match.group(1))

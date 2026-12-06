@@ -29,6 +29,14 @@ class TestParseInterval:
         with pytest.raises(ValueError, match="Invalid interval"):
             parse_interval("abc")
 
+    @pytest.mark.parametrize("value", ["1d\n", "\u0661d", "1d ", " 1d"])
+    def test_the_whole_string_must_be_ascii_grammar(self, value):
+        """#487 CR 1: ``$`` let ``"1d\\n"`` through and ``\\d`` let non-ASCII digits
+        through (``int`` parses both). The contract is ``^[0-9]+[smhd]$`` read
+        strictly — the same anchoring fix as co-core's ``FINGERPRINT_RE``."""
+        with pytest.raises(ValueError, match="Invalid interval"):
+            parse_interval(value)
+
     @pytest.mark.parametrize("value", ["1000000000d", f"{10**40}s", f"{10**40}m"])
     def test_out_of_range_is_invalid_not_overflow(self, value):
         """#487: grammatical but past ``timedelta``'s range. ``OverflowError`` escaped

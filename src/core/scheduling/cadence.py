@@ -23,9 +23,10 @@ def parse_interval(value: str | None) -> timedelta:
 
     Supported: '30s', '15m', '6h', '1d'. Returns daily default for None.
 
-    Raises ``ValueError`` for anything else, including a grammatical amount past
-    ``timedelta``'s range (#487): the reconcile treats both alike, so an absurd
-    announced interval gets the default cadence, not "never".
+    Raises ``ValueError`` for any other string, including a grammatical amount
+    past ``timedelta``'s range (#487): the reconcile treats both alike, so an
+    absurd announced interval gets the default cadence, not "never". A non-string
+    raises ``TypeError``, which the reconcile also catches.
     """
     if value is None:
         return DEFAULT_INTERVAL

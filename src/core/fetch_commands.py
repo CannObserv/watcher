@@ -46,6 +46,13 @@ this module:
   cannot send blocks the fetch** (``fetch_policy_refusal``): no command, a
   recorded ``fetch_policy_unsendable`` check failure instead. Fetching without
   it could send no credential, or a stale one.
+* **#486** — the command carries the source's wait condition
+  (``RegistryAnnouncementState.wait``, cannobserv#820), snapshotted onto the row
+  at issue like the header policy and sent as ``ContentFetchCommand.wait``, the
+  Emit's canonical dump. It is part of the policy ``fetch_policy_refusal``
+  checks: a ``wait`` beside any ``render`` but ``browser``, or one
+  ``CaptureWaitEmit`` refuses, blocks the fetch the same way. NULL sends
+  ``None``: store at the load event, the pre-#486 behaviour.
 """
 
 import os
@@ -95,10 +102,13 @@ _PROBE_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class UnsendableFetchPolicy(ValueError):
-    """The item's fetch-header policy cannot go on a command (#457).
+    """The item's fetch policy cannot go on a command (#457, #486).
 
-    The message names headers, never a value: it reaches the log, the audit
-    row and nothing else.
+    The policy is the header maps (#457) and the wait condition (#486).
+
+    The message names headers, never a header value: it reaches the log, the
+    audit row and nothing else. A ``wait`` refusal may quote the announced
+    ``kind``, which is a grammar token, not a secret.
     """
 
 
@@ -168,22 +178,28 @@ def fetch_policy_refusal(
     fetch_headers: dict | None,
     fetch_credential_headers: dict | None,
     render: str | None,
+    wait: dict | None,
 ) -> str | None:
     """Why this policy cannot go on a command under ``render``, or ``None``.
 
     Watcher's own checks first (``_policy_shape_refusal``), then
-    ``ContentFetchCommandEmit`` over the merged set — the same rules the publish
-    meets, so a row minted after this passes cannot raise there. The validators
-    are left out of the probe: under ``browser`` none is replayed, under ``http``
-    the Emit refuses none, and policy may name none (above), so they cannot
-    change the verdict.
+    ``ContentFetchCommandEmit`` over the merged set and ``wait`` — the same rules
+    the publish meets, so a row minted after this passes cannot raise there.
+    A ``wait`` alone is still probed (#486): skipping it would mint a row that
+    raises at every publish and holds the open-command gate shut, #457's wedge.
 
-    Names only, never a value: the Emit is built with ``hide_input_in_errors``
-    (cannobserv#577), and its messages name headers and the reference rule.
+    The validators are left out of the probe: under ``browser`` none is
+    replayed, under ``http`` the Emit refuses none, and policy may name none
+    (above), so they cannot change the verdict.
+
+    Never a header value: the Emit is built with ``hide_input_in_errors``
+    (cannobserv#577), and its messages name headers and the reference rule. A
+    ``wait`` tag error quotes the announced ``kind`` (pydantic puts the tag in
+    the message), which is a grammar token, not a secret.
     """
     plain = fetch_headers or {}
     credentials = fetch_credential_headers or {}
-    if not plain and not credentials:
+    if not plain and not credentials and wait is None:
         return None
     for label, policy in (("fetch_headers", plain), ("fetch_credential_headers", credentials)):
         refusal = _policy_shape_refusal(label, policy)
@@ -200,12 +216,25 @@ def fetch_policy_refusal(
             ),
             credential_headers=credentials,
             render=render,
+            wait=wait,
         )
     except ValidationError as exc:
         return "; ".join(
-            error["msg"] for error in exc.errors(include_url=False, include_input=False)
+            _located(error) for error in exc.errors(include_url=False, include_input=False)
         )
     return None
+
+
+def _located(error: dict) -> str:
+    """One Emit error, prefixed by its field path when it has one (#486).
+
+    A field error under ``wait`` (an unknown ``kind``, a ``seconds`` that is
+    not a number) says nothing about ``wait`` in its message alone. The path
+    is field names and header names, never a value; the model-level refusals
+    (every header rule, the browser-only ``wait`` rule) have an empty one.
+    """
+    loc = ".".join(str(part) for part in error["loc"])
+    return f"{loc}: {error['msg']}" if loc else error["msg"]
 
 
 def _command_headers(row: FetchCommand) -> dict[str, str]:
@@ -240,14 +269,16 @@ async def create_fetch_command(
     ``watch_check`` command the occasion answers (#371).
 
     Raises ``UnsendableFetchPolicy`` **before** any row exists when the item's
-    fetch-header policy cannot go on a command (#457). A row minted with it
-    would raise at every publish and sit ``pending_publish`` for ever, holding
-    the open-command gate shut; the caller records a check failure instead.
+    fetch policy (header maps, #457; wait condition, #486) cannot go on a
+    command. A row minted with it would raise at every publish and sit
+    ``pending_publish`` for ever, holding the open-command gate shut; the
+    caller records a check failure instead.
     """
     refusal = fetch_policy_refusal(
         fetch_headers=watched_item.fetch_headers,
         fetch_credential_headers=watched_item.fetch_credential_headers,
         render=watched_item.render,
+        wait=watched_item.wait,
     )
     if refusal is not None:
         raise UnsendableFetchPolicy(refusal)
@@ -280,6 +311,9 @@ async def create_fetch_command(
             if watched_item.fetch_credential_headers
             else None
         ),
+        # Snapshotted and copied like the header maps (#486). The map is flat:
+        # ``kind``, ``selector``, ``seconds``.
+        wait=dict(watched_item.wait) if watched_item.wait is not None else None,
     )
     session.add(row)
     return row
@@ -295,7 +329,8 @@ async def publish_fetch_command(
     pinned User-Agent is the replicator#11 byte-continuity guarantee; the
     validators, when present, come off the row (#269) so the sweep's republish
     is byte-identical to the original command. So does the fetch-header policy
-    (#457): the row's snapshot, merged here.
+    (#457): the row's snapshot, merged here. And the wait condition (#486),
+    which the Emit sends as ``CaptureWaitEmit``'s canonical dump.
     """
     command = ContentFetchCommandEmit(
         occurred_at=row.issued_at,
@@ -305,6 +340,7 @@ async def publish_fetch_command(
         headers=_command_headers(row),
         render=row.render,
         credential_headers=command_credential_headers(row.fetch_credential_headers),
+        wait=row.wait,
     )
     await AsyncBusPublisher(client).execute(BusPublish(streams.CONTENT_FETCH, to_wire(command)))
     row.status = FetchCommandStatus.IN_FLIGHT

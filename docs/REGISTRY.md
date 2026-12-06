@@ -14,7 +14,8 @@ mechanics (groupless tail, replay from `0-0`, no DLQ, `generation` ordering) are
 
 **What an announcement owns**, and nothing else: `archiver_info_source_id`,
 `effective_url`, `source_specs`, `announced_schedule_config`, `is_active`,
-`render` (#414), `fetch_headers`, `fetch_credential_headers` (#457) — plus
+`render` (#414), `fetch_headers`, `fetch_credential_headers` (#457), `wait`
+(#486) — plus
 `domain_name` and its two denormalized facts, and **only when the host actually
 moves**. Re-deriving the domain on every announcement would clear a
 `domain_suspended` an operator set, which is host-level mechanism the registry has
@@ -24,7 +25,7 @@ no opinion on — the `src.ops.suspend_domain` break-glass (#372) relies on it.
 audit row. A create emits `watched_item.created` with `source: "registry"` —
 parity with the API create path (deleted at #378), so a registry-born item does not read as having
 appeared from nowhere. An update emits `watched_item.announcement_applied`
-carrying `changes: {column: {old, new}}` over the eight owned columns above,
+carrying `changes: {column: {old, new}}` over the nine owned columns above,
 **only when that diff is non-empty**: the hourly snapshot re-announces every item
 unchanged, and an event per item per hour would bury the one that matters. The
 generation guard returns before any write, so the groupless replay from `0-0` at
@@ -93,6 +94,18 @@ naming the headers, never a value. Archiver's producer refuses every such set,
 so the branch is for a buggy or older one. A change is a `changes` entry with
 the maps in it (plain values and references; by contract, never a secret) and moves the
 validator key ([CONDITIONAL-GET.md](CONDITIONAL-GET.md)).
+
+**`wait` is the source's wait condition (#486, cannobserv#820)**: a
+`CaptureWait` map (`kind` `networkidle` / `selector` / `delay`) saying what a
+`render="browser"` page must reach before Replicator stores it. Stored
+**verbatim**, by the header policy's rule rather than `render`'s: it's a map
+with many bad shapes, so a malformed one is stored, the issue path refuses it as
+`fetch_policy_unsendable`, and the reconcile names it in the same WARNING.
+Unlike the header maps, only `null` stores NULL (no condition: store at
+`load`). `{}` is a `wait` with no `kind`, so it's stored and refused. A `wait`
+beside any `render` but `browser` is refused the same way. A change is one
+`changes.wait` entry. It doesn't move the validator key: no validator replays
+under `browser`, the only mode a `wait` can be sent under.
 
 **A local pause is not offered.** `active` applies unconditionally, and
 item-level pause lives in Archiver's control plane alone. A control that

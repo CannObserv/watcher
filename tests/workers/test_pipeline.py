@@ -583,11 +583,22 @@ class TestBlobReferenceRenewal:
         assert row.blob_fingerprint == _FIRST_BLOB.blob_fingerprint
         assert row.blob_expires_at == _FIRST_BLOB.blob_expires_at  # the pair stays whole
 
-    @pytest.mark.parametrize("digest", ["sha256:" + "d" * 64, "d" * 12, "D" * 64])
+    @pytest.mark.parametrize(
+        "digest",
+        [
+            "sha256:" + "d" * 64,
+            "d" * 12,
+            "D" * 64,
+            # co-core 0.53.3 anchored ``FINGERPRINT_RE`` at the end of input
+            # (cannobserv#782, #486): ``$`` used to pass a trailing newline.
+            "d" * 64 + "\n",
+        ],
+    )
     async def test_an_off_spec_digest_never_degrades_a_queued_row(self, digest, db_session):
         """#408: present is not publishable. The Emit refuses anything but bare
         lowercase hex, so an off-spec digest dead-letters exactly as a null does;
         the guard treats it as missing rather than swapping a publishable row out.
+        Guard and Emit share ``validate_fingerprint``, so they move together.
         """
         wi = await self._item(db_session)
         await self._baseline_then_change(db_session, wi)

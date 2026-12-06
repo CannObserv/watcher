@@ -7,6 +7,7 @@ ordering (supersession guard). A blob fact never decides a check: it hands the
 check to the processor, whose derived fact closes it (#326, #350).
 """
 
+import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
@@ -20,6 +21,7 @@ import src.workers.fetch_commands as fc_mod
 import src.workers.process_issue as pi_mod
 from src.core.fetch_commands import create_fetch_command, get_open_command
 from src.core.models.audit_log import AuditLog, EventType
+from src.core.models.change_revision import ChangeRevision
 from src.core.models.fetch_command import (
     FETCH_POLICY_UNSENDABLE_REASON,
     OPEN_STATUSES,
@@ -1091,6 +1093,76 @@ class TestValidatorStorage:
         await apply_fetch_failure(row.command_id)
 
         assert wi.etag == 'W/"v2"'
+
+
+class TestWaitFailures:
+    """#486: the two ways a ``wait`` fails a browser fetch (cannobserv#820)."""
+
+    async def _failed(self, db_session, monkeypatch, *, reason, wait):
+        wi = await make_watched_item(
+            db_session,
+            primary_url="https://app.leg.wa.gov/billinfo/prefiled.aspx",
+            render="browser",
+            wait=wait,
+            source_specs=SPECS,
+        )
+        row = await create_fetch_command(db_session, wi, now=NOW)
+        row.status = FetchCommandStatus.FAILED
+        row.failure_reason = reason
+        await db_session.flush()
+        _wire(db_session, monkeypatch)
+        return wi, row
+
+    async def test_a_wait_timeout_fails_the_check_and_stores_no_revision(
+        self, db_session, monkeypatch
+    ):
+        # Replicator's MUST, Watcher's half: the page as it stood is never a revision.
+        wi, row = await self._failed(
+            db_session, monkeypatch, reason="wait_timeout", wait={"kind": "networkidle"}
+        )
+
+        await apply_fetch_failure(row.command_id)
+
+        assert wi.health_status == WatchHealthStatus.ERROR
+        (event,) = await _audit_events(db_session, EventType.CHECK_FETCH_FAILED)
+        assert event.payload["reason"] == "wait_timeout"
+        assert await _process_rows(db_session, row) == []
+        revisions = (
+            await db_session.execute(
+                select(ChangeRevision).where(ChangeRevision.watched_item_id == wi.id)
+            )
+        ).all()
+        assert revisions == []
+
+    async def test_a_wait_refused_for_its_options_is_named_by_kind(
+        self, db_session, monkeypatch, caplog
+    ):
+        # A ``delay`` over Replicator's bound, or a selector its browser cannot
+        # parse: the probe cannot see either, so the refusal is attributable
+        # only from the warning.
+        _, row = await self._failed(
+            db_session,
+            monkeypatch,
+            reason="invalid_request_options",
+            wait={"kind": "delay", "seconds": 600},
+        )
+
+        with caplog.at_level(logging.WARNING, logger="src.workers.fetch_commands"):
+            await apply_fetch_failure(row.command_id)
+
+        (record,) = [r for r in caplog.records if "request options" in r.getMessage()]
+        assert record.wait_kind == "delay"
+
+    async def test_a_refusal_without_a_wait_names_none(self, db_session, monkeypatch, caplog):
+        _, row = await self._failed(
+            db_session, monkeypatch, reason="invalid_request_options", wait=None
+        )
+
+        with caplog.at_level(logging.WARNING, logger="src.workers.fetch_commands"):
+            await apply_fetch_failure(row.command_id)
+
+        (record,) = [r for r in caplog.records if "request options" in r.getMessage()]
+        assert record.wait_kind is None
 
 
 class TestWatchEventFacts:

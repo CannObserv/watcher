@@ -61,7 +61,7 @@ async def issue_fetch_command(
     command's id as ``check_command_id``. Anything the caller staged on
     ``session`` commits with the row.
 
-    An item whose fetch-header policy cannot be sent issues nothing (#457): the
+    An item whose fetch policy cannot be sent issues nothing (#457, #486): the
     check is recorded as failed (``fail_unsendable_policy``) and the result is
     ``{"refused": "fetch_policy_unsendable"}`` — deliberately not ``skipped``,
     which the watch-check consumer reads as ``fetch_open``.
@@ -213,11 +213,24 @@ async def schedule_tick(timestamp: int) -> None:
             if wi.last_checked_at is None:
                 due_now = True
             else:
-                next_due = compute_next_check(
-                    schedule_config=resolved_schedule_config(wi),
-                    last_checked_at=wi.last_checked_at,
-                    now=now,
-                )
+                schedule_config = resolved_schedule_config(wi)
+                # One bad row must not stop the tick for every item (#487). Only
+                # a value error: a DB or session failure still fails the tick.
+                try:
+                    next_due = compute_next_check(
+                        schedule_config=schedule_config,
+                        last_checked_at=wi.last_checked_at,
+                        now=now,
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    logger.warning(
+                        "unschedulable interval — skipping this item this tick",
+                        extra={
+                            "watched_item_id": str(wi.id),
+                            "interval": repr(schedule_config.get("interval")),
+                        },
+                    )
+                    continue
                 due_now = next_due <= now
 
             if due_now:

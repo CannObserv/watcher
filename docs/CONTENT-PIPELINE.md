@@ -331,44 +331,33 @@ which every co-core decodes.
 
 Archiver announces each source's wait condition on `info.registry` (`wait`,
 co-core 0.54.2, cannobserv#820, [REGISTRY.md](REGISTRY.md)): what a
-`render="browser"` page must reach before Replicator stores it. The grammar is
-co-core's `CaptureWait`: `networkidle`, `selector` (a CSS selector, visible),
-or `delay` (`seconds`). NULL means none, so Replicator stores at the load event,
-the pre-#486 behaviour. It's for pages that render after `load`: a Blazor
-Server page fed over SignalR, stored at `load`, flips between full, partial and
-empty.
+`render="browser"` page must reach before Replicator stores it — co-core's
+`CaptureWait`, kind `networkidle`, `selector` or `delay`. NULL stores at the
+load event, the pre-#486 behaviour. It exists for pages that render after
+`load` (a Blazor Server page over SignalR flips between full, partial, empty).
 
-- **Snapshotted like the header maps.** `create_fetch_command` copies the
-  item's map onto the row, and `publish_fetch_command` sends it as
-  `ContentFetchCommand.wait`, so the sweep republishes byte-identical. The Emit
-  sends its canonical dump, with all three keys: `{"kind":"networkidle"}` goes
-  out as `{"kind":"networkidle","selector":null,"seconds":null}`. With no `wait`,
-  every frame ends `"wait":null`.
-- **It's part of the policy `fetch_policy_refusal` checks.** A `wait` beside any
-  `render` but `browser`, or one `CaptureWaitEmit` refuses (an unknown kind, a
-  blank selector, a `seconds` that isn't positive and finite, a field the kind
-  doesn't use, an unknown key), blocks the fetch as `fetch_policy_unsendable`,
-  the same way an unsendable header set does. **A `wait` alone is probed.** The
-  early return skips the probe only when both maps and `wait` are empty.
-  Skipping a `wait`-only policy would mint a row that raises at every publish
-  and holds the open-command gate shut, which is #457's wedge.
-- **`wait_timeout` needs no code here.** A condition still unmet at
-  Replicator's bound fails the fetch, and nothing is stored. It's a terminal
-  reason other than `not_modified`, so it takes `apply_fetch_failure` (ERROR
-  health, a `check.fetch_failed` audit, one `watch_error` on the edge) and never
-  becomes a revision.
+- **Snapshotted like the header maps**, sent as `ContentFetchCommand.wait`, so
+  the sweep republishes byte-identical. The Emit sends its canonical dump, all
+  three keys (`{"kind":"networkidle","selector":null,"seconds":null}`); with no
+  `wait`, every frame ends `"wait":null`.
+- **Part of `fetch_policy_refusal`.** A `wait` off `browser`, or one
+  `CaptureWaitEmit` refuses (unknown kind or key, blank selector, `seconds` not
+  positive and finite, a field the kind doesn't use), blocks the fetch as
+  `fetch_policy_unsendable`, like a bad header set. **A `wait` alone is
+  probed**: skipping it would mint a row that raises at every publish, #457's
+  wedge.
+- **`wait_timeout` needs no code.** An unmet condition at Replicator's bound
+  fails the fetch and stores nothing; as a terminal reason other than
+  `not_modified` it takes `apply_fetch_failure` and never becomes a revision.
 - **Two `invalid_request_options` forms the probe can't see:** a `delay` over
   Replicator's bound (30 s per stage by default, per CannObserv/replicator#285;
-  Watcher sends no `timeout_seconds`), and a selector Replicator's browser can't parse, which it
-  refuses only after the request. Both take the ordinary
-  `invalid_request_options` apply, which clears the stored validators: harmless,
-  since none replays under `browser`. **They don't heal.** The item fails every
-  cycle until Archiver changes the `wait`. The warning carries `wait_kind`, so
-  the cause can be traced. Watcher doesn't hard-code the bound, which is a knob
-  on Replicator's host.
-- **A `wait` change is a fingerprint discontinuity, and Watcher does nothing
-  about it.** The first fetch after the change can differ from the last, as a
-  `render` flip's can. Archiver flags it on its side (archiver
+  Watcher sends no `timeout_seconds`) and a selector its browser can't parse.
+  The apply clears the stored validators, harmless since none replays under
+  `browser`. **They don't heal**: the item fails every cycle until Archiver
+  changes the `wait`. The warning carries `wait_kind`; the bound is a knob on
+  Replicator's host, so it is not hard-coded here.
+- **A `wait` change is a fingerprint discontinuity Watcher leaves alone**, as a
+  `render` flip is: Archiver flags it on its side (archiver
   `src/core/fetch_commands.py`, #457 D3), and Watcher just announces the
   revision.
 

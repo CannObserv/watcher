@@ -327,6 +327,40 @@ republishes byte-identical.
 With no policy the frame is the pre-#457 one plus `"credential_headers":null`,
 which every co-core decodes.
 
+### Wait condition on the command (#486)
+
+Archiver announces each source's wait condition on `info.registry` (`wait`,
+co-core 0.54.2, cannobserv#820, [REGISTRY.md](REGISTRY.md)): what a
+`render="browser"` page must reach before Replicator stores it — co-core's
+`CaptureWait`, kind `networkidle`, `selector` or `delay`. NULL stores at the
+load event, the pre-#486 behaviour. It exists for pages that render after
+`load` (a Blazor Server page over SignalR flips between full, partial, empty).
+
+- **Snapshotted like the header maps**, sent as `ContentFetchCommand.wait`, so
+  the sweep republishes byte-identical. The Emit sends its canonical dump, all
+  three keys (`{"kind":"networkidle","selector":null,"seconds":null}`); with no
+  `wait`, every frame ends `"wait":null`.
+- **Part of `fetch_policy_refusal`.** A `wait` off `browser`, or one
+  `CaptureWaitEmit` refuses (unknown kind or key, blank selector, `seconds` not
+  positive and finite, a field the kind doesn't use), blocks the fetch as
+  `fetch_policy_unsendable`, like a bad header set. **A `wait` alone is
+  probed**: skipping it would mint a row that raises at every publish, #457's
+  wedge.
+- **`wait_timeout` needs no code.** An unmet condition at Replicator's bound
+  fails the fetch and stores nothing; as a terminal reason other than
+  `not_modified` it takes `apply_fetch_failure` and never becomes a revision.
+- **Two `invalid_request_options` forms the probe can't see:** a `delay` over
+  Replicator's bound (30 s per stage by default, per CannObserv/replicator#285;
+  Watcher sends no `timeout_seconds`) and a selector its browser can't parse.
+  The apply clears the stored validators, harmless since none replays under
+  `browser`. **They don't heal**: the item fails every cycle until Archiver
+  changes the `wait`. The warning carries `wait_kind`; the bound is a knob on
+  Replicator's host, so it is not hard-coded here.
+- **A `wait` change is a fingerprint discontinuity Watcher leaves alone**, as a
+  `render` flip is: Archiver flags it on its side (archiver
+  `src/core/fetch_commands.py`, #457 D3), and Watcher just announces the
+  revision.
+
 ## Registry linkage (#251) — every WatchedItem is an InfoItem being watched
 
 `archiver_info_item_id` and `archiver_info_source_id` are both **NOT NULL**;

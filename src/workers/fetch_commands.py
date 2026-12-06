@@ -279,17 +279,17 @@ async def fail_unsendable_policy(
     detail: str,
     check_command_id: str | None = None,
 ) -> None:
-    """Record a check that issued no command: the policy cannot be sent (#457).
+    """Record a check that issued no command: the policy cannot be sent (#457, #486).
 
     Draft B's safe default, decision 2: never fetch without the credential, or
     with a stale one. ``record_check_failure`` gives ERROR health with
     ``fetch_policy_unsendable``, an audit row, one ``watch_error`` on the edge,
     and a stamped ``last_checked_at`` — so the next try waits for the item's
-    cadence, and a corrected announcement heals it then. ``detail`` names
-    headers, never a value (``fetch_policy_refusal``).
+    cadence, and a corrected announcement heals it then. ``detail`` names the
+    headers or ``wait``, never a header value (``fetch_policy_refusal``).
     """
     logger.warning(
-        "fetch-header policy cannot be sent — failing the check without a fetch",
+        "fetch policy cannot be sent — failing the check without a fetch",
         extra={"watched_item_id": str(watched_item.id), "detail": detail},
     )
     await record_check_failure(
@@ -650,6 +650,13 @@ async def apply_fetch_failure(command_id: str) -> dict:
             # transition and a watch_error fact. Forgetting the pair makes the next
             # command unconditional, which is self-healing; every other reason
             # says nothing about our validators and leaves them alone.
+            #
+            # A ``wait`` can be refused here too (#486), in the two forms the
+            # issue-side probe cannot see: a ``delay`` over Replicator's bound,
+            # and a selector its browser cannot parse. That does not heal: the
+            # item fails every cycle until Archiver changes the ``wait``. The
+            # bound is a knob on Replicator's host, so it is not checked here;
+            # ``wait_kind`` makes the cause attributable from this line.
             logger.warning(
                 "command refused for its request options — clearing stored validators",
                 extra={
@@ -657,6 +664,7 @@ async def apply_fetch_failure(command_id: str) -> dict:
                     "watched_item_id": str(watched_item.id),
                     "request_etag": row.request_etag,
                     "request_last_modified": row.request_last_modified,
+                    "wait_kind": (row.wait or {}).get("kind"),
                     "detail": row.failure_detail,
                 },
             )

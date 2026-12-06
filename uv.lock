@@ -382,28 +382,28 @@ wheels = [
 
 [[package]]
 name = "co-core"
-version = "0.53.2"
+version = "0.54.2"
 source = { registry = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" }
 dependencies = [
     { name = "dateparser" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.53.2.tar.gz", hash = "sha256:654a72424fcc3cda421ac0b224822c554c8d826146547c2b783b5245d39411d3" }
+sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.54.2.tar.gz", hash = "sha256:c6a70f37a5dedef9da3b4bfe3732faf9ef8da9d60ef9e3969ea1090c6e1bf143" }
 wheels = [
-    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.53.2-py3-none-any.whl", hash = "sha256:1034ca957b42d84d44e23275663c0c79742e45b5c8d3808a5d80cd8d83fc620b" },
+    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core/co_core-0.54.2-py3-none-any.whl", hash = "sha256:12ee4b4b6b243864c0804c5e411defa74348643503c4c42b63b113242a7da6f0" },
 ]
 
 [[package]]
 name = "co-core-aio"
-version = "0.53.2"
+version = "0.54.2"
 source = { registry = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" }
 dependencies = [
     { name = "co-core" },
     { name = "httpx" },
 ]
-sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.53.2.tar.gz", hash = "sha256:d033347a16b137c488776d6db69b3d08f2d11dfe57d621df65f9ccd07765e6c6" }
+sdist = { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.54.2.tar.gz", hash = "sha256:725ccc33d6cea2efa3f42c1bac32ca1ba197fb77c7b65aff75b3868ebeeebac8" }
 wheels = [
-    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.53.2-py3-none-any.whl", hash = "sha256:f57e923b8e710088857855d84703e3cc87e61ad3c89bfba5749a749243c75b28" },
+    { url = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/co-core-aio/co_core_aio-0.54.2-py3-none-any.whl", hash = "sha256:f6ff67f545b7344278b50c592ed7e69ef48b1dde07c0b80f2ffc5e96c2ea84ff" },
 ]
 
 [package.optional-dependencies]
@@ -1744,8 +1744,8 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1,<2" },
     { name = "asyncpg", specifier = ">=0.32.0,<1" },
-    { name = "co-core", specifier = "==0.53.2", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
-    { name = "co-core-aio", extras = ["bus"], specifier = "==0.53.2", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
+    { name = "co-core", specifier = "==0.54.2", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
+    { name = "co-core-aio", extras = ["bus"], specifier = "==0.54.2", index = "https://us-west1-python.pkg.dev/co-gcs/co-pypi/simple/" },
     { name = "fastapi", specifier = ">=0.165.0,<1" },
     { name = "google-api-core", specifier = ">=2.44.0,<3" },
     { name = "google-cloud-storage", specifier = ">=3.17.2,<4" },

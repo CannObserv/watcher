@@ -61,7 +61,7 @@ async def issue_fetch_command(
     command's id as ``check_command_id``. Anything the caller staged on
     ``session`` commits with the row.
 
-    An item whose fetch-header policy cannot be sent issues nothing (#457): the
+    An item whose fetch policy cannot be sent issues nothing (#457, #486): the
     check is recorded as failed (``fail_unsendable_policy``) and the result is
     ``{"refused": "fetch_policy_unsendable"}`` — deliberately not ``skipped``,
     which the watch-check consumer reads as ``fetch_open``.

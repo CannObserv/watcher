@@ -66,6 +66,7 @@ def _announcement(
     render=None,
     fetch_headers=None,
     fetch_credential_headers=None,
+    wait=None,
 ):
     """A decoded ``info.registry`` message.
 
@@ -93,6 +94,7 @@ def _announcement(
             render=render,
             fetch_headers=fetch_headers,
             fetch_credential_headers=fetch_credential_headers,
+            wait=wait,
         )
     return from_wire(to_wire(event), topic=streams.INFO_REGISTRY, message_id="1-1").payload
 
@@ -1619,7 +1621,7 @@ class TestFetchHeaderPolicy:
         wi = await _get(db_session, info_item_id)
         assert outcome == "created"
         assert wi.fetch_credential_headers == {"X-Api-Key": secret}
-        (record,) = [r for r in caplog.records if "fetch-header policy" in r.getMessage()]
+        (record,) = [r for r in caplog.records if "fetch policy" in r.getMessage()]
         assert record.levelno == logging.WARNING
         assert record.info_item_id == str(info_item_id)
         assert "X-Api-Key" in record.detail
@@ -1634,7 +1636,7 @@ class TestFetchHeaderPolicy:
                     info_item_id, render="browser", fetch_headers={"Accept": "text/html"}
                 ),
             )
-        assert [r for r in caplog.records if "fetch-header policy" in r.getMessage()]
+        assert [r for r in caplog.records if "fetch policy" in r.getMessage()]
 
     async def test_a_sendable_set_logs_no_warning(self, db_session, caplog):
         with caplog.at_level(logging.WARNING, logger="src.workers.registry_reconcile"):
@@ -1649,3 +1651,105 @@ class TestFetchHeaderPolicy:
             for r in caplog.records
             if r.name == "src.workers.registry_reconcile" and r.levelno >= logging.WARNING
         ]
+
+
+class TestWaitCondition:
+    """#486: ``wait``, the ninth announced column (cannobserv#820).
+
+    Stored verbatim, as #457 stores the header policy, not kept back as an
+    unknown ``render`` is: a malformed map is stored too, the issue path refuses
+    to fetch with it, and the reconcile names the refusal.
+    """
+
+    SOURCE_ID = str(ULID())
+    # The producer's dump: ``RegistryAnnouncementEmit`` keeps the strict shape's map.
+    NETWORKIDLE = {"kind": "networkidle", "selector": None, "seconds": None}
+
+    def _ann(self, info_item_id, **kwargs):
+        kwargs.setdefault("info_source_id", self.SOURCE_ID)
+        return _announcement(info_item_id, **kwargs)
+
+    async def test_a_create_stores_the_wait_verbatim(self, db_session, caplog):
+        info_item_id = ULID()
+        with caplog.at_level(logging.WARNING, logger="src.workers.registry_reconcile"):
+            await reconcile_announcement(
+                db_session,
+                self._ann(info_item_id, render="browser", wait={"kind": "networkidle"}),
+            )
+        assert (await _get(db_session, info_item_id)).wait == self.NETWORKIDLE
+        assert not [
+            r
+            for r in caplog.records
+            if r.name == "src.workers.registry_reconcile" and r.levelno >= logging.WARNING
+        ]
+
+    async def test_no_wait_stores_sql_null(self, db_session):
+        info_item_id = ULID()
+        await reconcile_announcement(db_session, self._ann(info_item_id, render="browser"))
+        await db_session.commit()
+        stored = (
+            await db_session.execute(
+                text("SELECT wait IS NULL FROM watched_items WHERE archiver_info_item_id = :id"),
+                {"id": str(info_item_id)},
+            )
+        ).scalar_one()
+        assert stored is True
+
+    async def test_an_update_clears_the_wait(self, db_session):
+        info_item_id = ULID()
+        await reconcile_announcement(
+            db_session,
+            self._ann(info_item_id, generation=1, render="browser", wait=self.NETWORKIDLE),
+        )
+        await reconcile_announcement(
+            db_session, self._ann(info_item_id, generation=2, render="browser")
+        )
+        assert (await _get(db_session, info_item_id)).wait is None
+
+    async def test_a_wait_change_is_one_recorded_change(self, db_session):
+        info_item_id = ULID()
+        await reconcile_announcement(
+            db_session, self._ann(info_item_id, generation=1, render="browser")
+        )
+        await reconcile_announcement(
+            db_session,
+            self._ann(info_item_id, generation=2, render="browser", wait=self.NETWORKIDLE),
+        )
+
+        (row,) = await _audit(db_session, EventType.WATCHED_ITEM_ANNOUNCEMENT_APPLIED)
+        assert row.payload["changes"] == {"wait": {"old": None, "new": self.NETWORKIDLE}}
+
+    async def test_a_reannounced_wait_records_nothing(self, db_session):
+        info_item_id = ULID()
+        for generation in (1, 2):
+            await reconcile_announcement(
+                db_session,
+                self._ann(
+                    info_item_id, generation=generation, render="browser", wait=self.NETWORKIDLE
+                ),
+            )
+        assert await _audit(db_session, EventType.WATCHED_ITEM_ANNOUNCEMENT_APPLIED) == []
+
+    @pytest.mark.parametrize(
+        ("render", "wait"),
+        [
+            ("browser", {"kind": "domcontentloaded"}),
+            ("browser", {"kind": "delay", "seconds": "soon"}),
+            (None, {"kind": "networkidle"}),  # a wait-only policy: the early return
+            ("http", {"kind": "networkidle"}),
+        ],
+    )
+    async def test_an_unsendable_wait_is_stored_and_named(self, db_session, caplog, render, wait):
+        info_item_id = ULID()
+        with caplog.at_level(logging.WARNING, logger="src.workers.registry_reconcile"):
+            outcome = await reconcile_announcement(
+                db_session,
+                _announcement_with_raw_policy(info_item_id, render=render, wait=wait),
+            )
+
+        assert outcome == "created"
+        assert (await _get(db_session, info_item_id)).wait == wait
+        (record,) = [r for r in caplog.records if "fetch policy" in r.getMessage()]
+        assert record.levelno == logging.WARNING
+        assert record.info_item_id == str(info_item_id)
+        assert "wait" in record.detail

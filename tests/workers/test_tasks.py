@@ -384,3 +384,28 @@ class TestUnsendableFetchPolicy:
         assert result["issued"]
         row = (await db_session.execute(select(FetchCommand))).scalar_one()
         assert row.fetch_credential_headers == {"X-Api-Key": "fetch-wa-leg-api"}
+
+    async def test_a_wait_off_browser_is_refused_naming_wait(self, db_session, monkeypatch, caplog):
+        # #486: a wait-only policy, no header map at all — the early return
+        # used to skip the probe and mint a row that wedged the gate.
+        wi = await make_watched_item(
+            db_session, primary_url="https://lcb.wa.gov/notices", wait={"kind": "networkidle"}
+        )
+        await db_session.commit()
+
+        with caplog.at_level(logging.WARNING):
+            result = await self._check(db_session, monkeypatch, wi)
+
+        assert result == {"refused": FETCH_POLICY_UNSENDABLE_REASON}
+        assert await _command_count(db_session) == 0
+        (audit_row,) = (
+            (
+                await db_session.execute(
+                    select(AuditLog).where(AuditLog.event_type == EventType.CHECK_FETCH_FAILED)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert "wait" in audit_row.payload["detail"]
+        assert [r for r in caplog.records if "fetch policy cannot be sent" in r.getMessage()]

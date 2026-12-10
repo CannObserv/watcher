@@ -3,19 +3,19 @@
 # The offline estimators prefer a file's own last exact measurement to the
 # repo-wide figure in .skills/context-token-ratio, falling back to it for a
 # file never counted exactly or since drifted far from the size recorded here.
-12519 5488 AGENTS.md
-8105 3072 docs/ARCHITECTURE.md
+12531 5494 AGENTS.md
+8117 3078 docs/ARCHITECTURE.md
 25620 9356 docs/BUS-CONNECTION-POLICY.md
 15009 5596 docs/BUS.md
 7581 3001 docs/CO-INDEX.md
 21409 8870 docs/COMMANDS.md
 9188 3323 docs/CONDITIONAL-GET.md
-22710 8873 docs/CONTENT-PIPELINE.md
+24834 9722 docs/CONTENT-PIPELINE.md
 11327 4137 docs/CONTENT-REVISIONS.md
 5663 2207 docs/CONVENTIONS.md
-9623 4039 docs/DEPENDENCIES-HISTORY.md
-21776 8704 docs/DEPENDENCIES.md
-20515 8454 docs/DEPLOYMENT.md
+11802 4974 docs/DEPENDENCIES-HISTORY.md
+22729 9103 docs/DEPENDENCIES.md
+20772 8562 docs/DEPLOYMENT.md
 16907 6983 docs/ENVIRONMENT.md
 17318 6990 docs/HOST-MEMORY.md
 16350 6131 docs/MIGRATIONS-HISTORY.md
@@ -23,10 +23,10 @@
 6279 2599 docs/RECOVERY-PROVISIONING.md
 5869 2395 docs/RECOVERY-REHEARSALS.md
 20387 8245 docs/RECOVERY.md
-9672 3539 docs/REGISTRY.md
+10500 3859 docs/REGISTRY.md
 23104 8954 docs/SKILLS.md
-20082 7202 docs/SOCRATICODE.md
+20270 7259 docs/SOCRATICODE.md
 5648 2192 docs/WATCH-CHECK.md
 6751 2626 docs/WATCH-EVENTS.md
-9691 3830 docs/WATCHED-ITEMS.md
-4781 1857 docs/reference/tailscale.md
+10189 4030 docs/WATCHED-ITEMS.md
+7768 3011 docs/reference/tailscale.md

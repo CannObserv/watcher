@@ -44,7 +44,7 @@ Full tool table, index scope, client contract and traps: [docs/SOCRATICODE.md](d
 
 ## Infrastructure
 
-**Single-VM setup.** Dev and prod on the same VM. Code reaches `main` only by squash PR (#445; `.skills/merge_mode` is `pr`), then is pulled into this checkout: the pull is the deploy.
+**Single-VM setup.** Dev and prod on the same VM. Code reaches `main` only by merge-commit PR (#445; `.skills/merge_mode` is `pr`), then is pulled into this checkout: the pull is the deploy.
 
 | Service | Port | Managed by |
 |---|---|---|
@@ -141,7 +141,7 @@ Where pause does live, the authoritative column list: [docs/REGISTRY.md](docs/RE
 #<number> [type]: <description>      # with issue
 [type]: <description>                # without issue
 ```
-Types: feat, fix, refactor, docs, test, chore. A PR title takes the same form: it becomes the squash commit's subject.
+Types: feat, fix, refactor, docs, test, chore. A PR title takes the same form: the merge commit's subject.
 
 **Logging:**
 ```python

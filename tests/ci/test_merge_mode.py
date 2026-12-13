@@ -1,4 +1,4 @@
-"""Work reaches ``main`` by squash PR, and the automated pushers know it (#445).
+"""Work reaches ``main`` by merge-commit PR, and the automated pushers know it (#445, #500).
 
 ``.skills/merge_mode`` set to ``pr`` switches ``shipping-work``, the daily
 skills refresh and the weekly ``context-cadence`` workflow from a direct push
@@ -11,6 +11,7 @@ the submodule, which CI's checkout does not initialise: off the host that is a
 skip, on it a failure, as ``tests/deploy/test_patching_knob.py`` does.
 """
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -23,6 +24,8 @@ CADENCE = REPO_ROOT / ".github" / "workflows" / "context-cadence.yml"
 MERGE_MODE_SH = REPO_ROOT / "skills" / "shipping-work" / "scripts" / "merge-mode.sh"
 INSTALL_CADENCE_SH = REPO_ROOT / "skills" / "curating-context" / "scripts" / "install-cadence.sh"
 INSTALLED_UNIT = Path("/etc/systemd/system/watcher.service")
+DEPENDENCIES_MD = REPO_ROOT / "docs" / "DEPENDENCIES.md"
+SQUASH_MERGE = re.compile(r"gh pr merge\b[^\n]*--squash\b")
 
 
 def _vendored(script: Path) -> Path:
@@ -70,3 +73,36 @@ def test_the_cadence_install_checks_clean() -> None:
     )
     assert out.returncode == 0, out.stdout + out.stderr
     assert "merge mode:         pr" in out.stdout, out.stdout
+
+
+def _guidance() -> list[Path]:
+    """Every tracked file an agent follows to land a PR: the policy file, docs, workflows.
+
+    A pathspec ``*`` crosses ``/``, so the archival ``docs/plans/`` is excluded by name.
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "AGENTS.md", "docs/*.md", ".github/", ":(exclude)docs/plans/"],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=REPO_ROOT,
+    )
+    return [REPO_ROOT / name for name in out.stdout.split("\0") if name]
+
+
+def test_no_guidance_lands_a_pr_by_squash() -> None:
+    """``main`` takes merge commits only (#500): a ``--squash`` merge is refused."""
+    files = _guidance()
+    assert DEPENDENCIES_MD in files
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{n}"
+        for path in files
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if SQUASH_MERGE.search(line)
+    ]
+    assert offenders == []
+
+
+def test_the_dependabot_recipe_lands_by_merge_commit() -> None:
+    """The landing recipe in docs/DEPENDENCIES.md names the one allowed method."""
+    assert "gh pr merge <N> --merge" in DEPENDENCIES_MD.read_text()

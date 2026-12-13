@@ -156,7 +156,7 @@ jobs:
       # job (#234). `live` tests (real GCS) run in no job (#353).
       # Skipped only for an attested human same-repo PR, never for a bot's PR
       # or a fork's (attestation.md's `if:`, verbatim; its branch-push arm is
-      # inert here, where only main's push triggers). The squash commit on
+      # inert here, where only main's push triggers). The merge commit on
       # main is GitHub's and carries no status, so main's push runs always run
       # it.
       - name: pytest (default, excludes integration and live)

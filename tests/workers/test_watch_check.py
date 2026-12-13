@@ -562,7 +562,8 @@ class TestDeliveryThreshold:
         assert provenance.source_id == poison_id.decode()
         assert provenance.group == CONSUMER_GROUP
         # The class only: an error's text can quote the payload.
-        assert provenance.reason == (f"failed {ff_mod.MAX_DELIVERY_ATTEMPTS} attempts: DBAPIError")
+        # The NUL arrives as DataError since SQLAlchemy 2.1.10 (#498).
+        assert provenance.reason == (f"failed {ff_mod.MAX_DELIVERY_ATTEMPTS} attempts: DataError")
         pending = await client.xpending(streams.INFO_WATCH_CHECK, CONSUMER_GROUP)
         assert pending["pending"] == 0
 

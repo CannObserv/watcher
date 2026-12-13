@@ -106,10 +106,14 @@ the retired `shipping-work-python-fastapi` fork, and where each now lives:
 | `compatibility:` — needs `/etc/watcher/.env` | The wrapper loads it (below); without it the DB-backed tests have no URL |
 | Notes: the wrapper wins for `pre-ship.sh` alone | Below, and [tests/test_shipping_work_scripts.py](../tests/test_shipping_work_scripts.py) |
 
-**`pr` mode (#445).** `.skills/merge_mode` is `pr`, so a ship is two passes (the vendor's
-`references/pr-mode.md`): the PR pass ends with a PR open, which lands as a merge commit
-(`gh pr merge <N> --merge`, #500); the post-merge pass pulls the main checkout, which is the
-deploy, and runs Step 8 there. The `main` ruleset has no bypass, so
+**`pr` mode (#445).** `.skills/merge_mode` is `pr` and `.skills/pr_merge` is `on-green`
+(gregoryfoster/skills#760), so one "ship it" carries the PR through (the vendor's
+`references/pr-mode.md`, *Merge on green*): `pr-merge.sh` waits for every check on the exact
+head SHA to go green, merges it as a merge commit (`--merge --match-head-commit`, #500), then
+runs the post-merge pass in the same invocation, which pulls the main checkout (the deploy) and
+runs Step 8 there. A red or missing check, a timeout or a merge refusal stops it. There is no
+`.skills/deploy_command`, so a restart stays manual. `review`, or no file, stops at "PR open"
+again. The `main` ruleset has no bypass, so
 the two automated pushers open PRs too: the daily skills refresh one from `skills/submodule-refresh`
 (`GH_TOKEN` from `.env`, so CI runs on it), and `context-cadence.yml` one from
 `context/weekly-measurement` (`GITHUB_TOKEN`, so no check runs until someone closes and reopens

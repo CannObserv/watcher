@@ -343,8 +343,9 @@ def is_connection_error(exc: BaseException) -> bool:
     """Whether ``exc`` says a dependency is unreachable rather than that this
     message cannot be processed (#389).
 
-    Walks ``__cause__``, so a wrapped one is still recognised. Anything not
-    recognised counts as an attempt: misclassifying a transient costs one
+    Walks ``__cause__``, so a wrapped one is still recognised. A SQLAlchemy
+    ``OperationalError`` carrying a server SQLSTATE is judged by that SQLSTATE
+    alone (#498). Anything not recognised counts as an attempt: misclassifying a transient costs one
     retired message, misclassifying a deterministic failure a stuck inbox.
     """
     seen: set[int] = set()

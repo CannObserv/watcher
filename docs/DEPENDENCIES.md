@@ -142,8 +142,8 @@ instead: it rebuilds the PR from `main` (#442: the same diff, in 2 minutes) and
 drops any manual edit, so only on a PR nobody edited.
 
 Strict checks: the tree CI tested is the tree that lands. The merge commit gets
-a new SHA, but the branch had to be up to date, so the PR head is its second
-parent and, right after the pull, `git rev-parse HEAD^2^{tree}` equals
+a new SHA, with the PR head as its second parent; the branch had to be up to
+date, so right after the pull `git rev-parse HEAD^2^{tree}` equals
 `git rev-parse HEAD^{tree}` (the head branch is deleted on merge, but its commit
 is in `main`'s history now), and the push run re-tests it on `main`. The PR's
 title already takes the repo's form (`chore: bump …`, the `commit-message`

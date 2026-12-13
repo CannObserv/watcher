@@ -25,11 +25,11 @@ until F4 (#376), and Watcher holds group read only, so it cannot `XADD` one.
     with no message text, because an error's text can quote the payload.
     #371's example is a NUL in `info_item_id`: JSONB refuses it at the outbox
     write, as `DataError` (a plain `DBAPIError` before SQLAlchemy 2.1.10, #498).
-    A connection error is not an attempt (DB or broker
-    unreachable: an `OSError` other than a filesystem one, `OperationalError`
-    from SQLAlchemy or psycopg, an invalidated connection, Postgres refusing
-    service by SQLSTATE — class 08, class 53, 57P01–57P03, which is how a
-    restart arrives — and redis connection or timeout). An outage therefore retires nothing.
+    A connection error is not an attempt (DB or broker unreachable: an
+    `OSError` other than a filesystem one, `OperationalError` from SQLAlchemy
+    or psycopg, an invalidated connection, Postgres refusing service by
+    SQLSTATE — class 08, class 53, 57P01–57P03, which is how a restart arrives
+    — and redis connection or timeout). An outage therefore retires nothing.
     A SQLAlchemy `OperationalError` that carries a server SQLSTATE is judged
     by that SQLSTATE alone. Since 2.1.10, asyncpg's statement timeout (57014),
     class 40 and class 55 arrive as `OperationalError`, and they still count (#498).

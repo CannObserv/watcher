@@ -34,6 +34,7 @@ from co_core_aio.bus import AsyncBusPublisher
 from procrastinate.exceptions import ConnectorException
 from redis import exceptions as redis_errors
 from sqlalchemy import exc as sa_exc
+from sqlalchemy import text
 
 import src.workers.fetch_facts as ff_mod
 from src.core.fetch_commands import create_fetch_command
@@ -682,8 +683,9 @@ class TestRunBlobsConsumer:
         assert await client.exists(dlq_name(streams.CONTENT_BLOBS)) == 0
 
 
-def _sa_error(cls=sa_exc.DBAPIError, *, invalidated=False):
-    return cls("SELECT 1", {}, Exception("orig"), connection_invalidated=invalidated)
+def _sa_error(cls=sa_exc.DBAPIError, *, invalidated=False, orig=None):
+    orig = Exception("orig") if orig is None else orig
+    return cls("SELECT 1", {}, orig, connection_invalidated=invalidated)
 
 
 class TestConnectionErrorsAreNotAttempts:
@@ -711,6 +713,20 @@ class TestConnectionErrorsAreNotAttempts:
             pytest.param(pg_errors.CrashShutdownError("crash"), id="pg-57P02-crash"),
             pytest.param(pg_errors.TooManyConnectionsError("slots"), id="pg-53300-slots"),
             pytest.param(pg_errors.ConnectionFailureError("lost"), id="pg-08006-failure"),
+            # SQLAlchemy 2.1.10 translates these to OperationalError on asyncpg
+            # (#498); their SQLSTATE still says refused service.
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.ConnectionFailureError("lost")),
+                id="sa-operational-08006",
+            ),
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.AdminShutdownError("bye")),
+                id="sa-operational-57P01",
+            ),
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.TooManyConnectionsError("slots")),
+                id="sa-operational-53300",
+            ),
         ],
     )
     def test_unreachable_dependencies_do_not_count(self, exc):
@@ -744,8 +760,10 @@ class TestConnectionErrorsAreNotAttempts:
     @pytest.mark.parametrize(
         "exc",
         [
-            # #371's NUL in JSONB arrives as asyncpg's generic Error.
-            pytest.param(_sa_error(), id="sa-dbapi-data"),
+            # #371's NUL in JSONB: DataError since SQLAlchemy 2.1.10 (#498),
+            # a plain DBAPIError before.
+            pytest.param(_sa_error(sa_exc.DataError), id="sa-data"),
+            pytest.param(_sa_error(), id="sa-dbapi"),
             pytest.param(_sa_error(sa_exc.IntegrityError), id="sa-integrity"),
             # asyncpg raises InterfaceError for session-state misuse ("another
             # operation is in progress"), which recurs on every attempt.
@@ -753,6 +771,21 @@ class TestConnectionErrorsAreNotAttempts:
             pytest.param(redis_errors.ResponseError("NOPERM"), id="redis-response"),
             # A statement timeout can be the message's own fault: it counts.
             pytest.param(pg_errors.QueryCanceledError("timeout"), id="pg-57014-canceled"),
+            # SQLAlchemy 2.1.10 files these under OperationalError on asyncpg
+            # (#498). The server reported a statement's failure, not an outage:
+            # the SQLSTATE decides, not the class.
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.QueryCanceledError("timeout")),
+                id="sa-operational-57014",
+            ),
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.DeadlockDetectedError("dl")),
+                id="sa-operational-40P01",
+            ),
+            pytest.param(
+                _sa_error(sa_exc.OperationalError, orig=pg_errors.LockNotAvailableError("nowait")),
+                id="sa-operational-55P03",
+            ),
             pytest.param(pg_errors.UniqueViolationError("dup"), id="pg-23505-unique"),
             # OSError, but the filesystem's: as deterministic as a bad payload (CR 7).
             pytest.param(FileNotFoundError("/var/lib/x"), id="os-file-not-found"),
@@ -763,6 +796,43 @@ class TestConnectionErrorsAreNotAttempts:
     )
     def test_everything_else_counts(self, exc):
         assert not is_connection_error(exc)
+
+    @pytest.mark.parametrize(
+        ("statements", "unreachable"),
+        [
+            pytest.param(
+                ["SET LOCAL statement_timeout = 10", "SELECT pg_sleep(1)"],
+                False,
+                id="57014-statement-timeout",
+            ),
+            pytest.param(
+                ["DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '40P01'; END $$"],
+                False,
+                id="40P01-deadlock",
+            ),
+            pytest.param(
+                ["DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '55P03'; END $$"],
+                False,
+                id="55P03-lock-not-available",
+            ),
+            pytest.param(
+                ["DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '57P01'; END $$"],
+                True,
+                id="57P01-admin-shutdown",
+            ),
+        ],
+    )
+    async def test_the_installed_translation_keeps_the_sqlstate_decisive(
+        self, test_engine, statements, unreachable
+    ):
+        """Through the real engine, not a hand-built exception: how SQLAlchemy
+        translates asyncpg's errors is a dependency's choice, and 2.1.10 moved
+        57014, class 40 and class 55 to ``OperationalError`` (#498)."""
+        with pytest.raises(sa_exc.DBAPIError) as raised:
+            async with test_engine.begin() as conn:
+                for statement in statements:
+                    await conn.execute(text(statement))
+        assert is_connection_error(raised.value) is unreachable
 
 
 class TestForeignPayloadTypes:

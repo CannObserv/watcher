@@ -100,8 +100,10 @@ ERROR_BACKOFF_SECONDS = 5.0
 MAX_DELIVERY_ATTEMPTS = 5
 
 # The dependency is unreachable, so every message fails alike: not an attempt.
-# ``InterfaceError`` is absent on purpose — asyncpg raises it for session-state
-# misuse ("another operation is in progress"), which recurs on every attempt.
+# SQLAlchemy's ``OperationalError`` only when the server reported no SQLSTATE:
+# see ``_server_sqlstate``. ``InterfaceError`` is absent on purpose — asyncpg
+# raises it for session-state misuse ("another operation is in progress"),
+# which recurs on every attempt.
 _CONNECTION_ERRORS = (
     # ConnectionRefusedError, ConnectionResetError, builtin TimeoutError, and the
     # bare OSError asyncio raises when every address of a host refuses.
@@ -128,7 +130,8 @@ _FILESYSTEM_ERRORS = (
 # 08 is connection exception, 53 insufficient resources (slots, disk, memory);
 # 57P01–57P03 are admin shutdown, crash shutdown, cannot connect now. 57014
 # (a statement timeout) is absent: on asyncpg it can be the message's own fault,
-# so it counts. psycopg files 57014 — and 40001, 40P01, 55P03 — under
+# so it counts, though SQLAlchemy ≥2.1.10 wraps it as ``OperationalError``
+# (#498). psycopg files 57014 — and 40001, 40P01, 55P03 — under
 # ``OperationalError``, above, so on Procrastinate's defer path they are outages.
 # That is right there: the defer inserts a job row naming a ``command_id``, which
 # no payload can make fail, and an attempt counted after the commit retires a fact
@@ -137,11 +140,26 @@ _UNAVAILABLE_SQLSTATE_CLASSES = ("08", "53")
 _UNAVAILABLE_SQLSTATES = frozenset({"57P01", "57P02", "57P03"})
 
 
+def _is_unavailable(sqlstate: str) -> bool:
+    return sqlstate in _UNAVAILABLE_SQLSTATES or sqlstate[:2] in _UNAVAILABLE_SQLSTATE_CLASSES
+
+
 def _is_unavailable_sqlstate(exc: BaseException) -> bool:
     sqlstate = getattr(exc, "sqlstate", None)
-    if not isinstance(sqlstate, str):
-        return False
-    return sqlstate in _UNAVAILABLE_SQLSTATES or sqlstate[:2] in _UNAVAILABLE_SQLSTATE_CLASSES
+    return isinstance(sqlstate, str) and _is_unavailable(sqlstate)
+
+
+def _server_sqlstate(exc: sa_exc.DBAPIError) -> str | None:
+    """The SQLSTATE the server reported under a SQLAlchemy-wrapped error, if any.
+
+    Since SQLAlchemy 2.1.10 the asyncpg dialect files server-reported states
+    under ``OperationalError`` too — 57014, class 40, class 55 among them
+    (#498; sqlalchemy#13636, upstream commit 0f3eb453).
+    Those are one statement's failure, not an outage, so for a wrapped error that
+    carries one the SQLSTATE decides, and the class does not.
+    """
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    return sqlstate if isinstance(sqlstate, str) else None
 
 
 class DeferFn(Protocol):
@@ -333,7 +351,15 @@ def is_connection_error(exc: BaseException) -> bool:
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, _CONNECTION_ERRORS) and not isinstance(current, _FILESYSTEM_ERRORS):
+        sqlstate = (
+            _server_sqlstate(current) if isinstance(current, sa_exc.OperationalError) else None
+        )
+        if sqlstate is not None:
+            if _is_unavailable(sqlstate):
+                return True
+        elif isinstance(current, _CONNECTION_ERRORS) and not isinstance(
+            current, _FILESYSTEM_ERRORS
+        ):
             return True
         if isinstance(current, sa_exc.DBAPIError) and current.connection_invalidated:
             return True

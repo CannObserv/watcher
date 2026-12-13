@@ -97,7 +97,7 @@ run. *"did not inject $ACTIONS_ID_TOKEN_REQUEST_TOKEN"* — no OIDC token was
 granted. Past both, a token-exchange failure — the `github-ci` provider's
 attribute condition or the SA binding ([COMMANDS.md](COMMANDS.md) → *CI*). None is the bump's fault.
 
-**How one lands — by squash PR, like everything else (#445).** Dependabot opens
+**How one lands — by merge-commit PR, like everything else (#445, #500).** Dependabot opens
 the PR; the `main` ruleset merges it on GitHub only once `lint`, `test`,
 `integration` and `migrations` pass on a branch up to date with `main`. The host
 pulls afterwards:
@@ -107,7 +107,7 @@ pulls afterwards:
 gh pr comment <N> --body "@dependabot rebase"  # only if main moved; then the base check (unanswered? below)
 gh pr view <N> --json mergeStateStatus -q .mergeStateStatus  # CLEAN: on main; BEHIND/DIRTY: not yet; else: the exact form below
 gh pr checks <N> --watch --required            # the four required checks, green on the head
-gh pr merge <N> --squash                       # refused while the branch is behind or a check is red
+gh pr merge <N> --merge                        # refused while the branch is behind or a check is red
 git pull --ff-only                             # on the host, in the main checkout: the deploy
 ```
 
@@ -141,11 +141,11 @@ until one takes; a **group** PR unanswered twice gets `@dependabot recreate`
 instead: it rebuilds the PR from `main` (#442: the same diff, in 2 minutes) and
 drops any manual edit, so only on a PR nobody edited.
 
-Strict checks: the tree CI tested is the tree that lands. The squash commit gets
-a new SHA, but the branch had to be up to date, so after the pull
-`git fetch -q origin pull/<N>/head && git rev-parse FETCH_HEAD^{tree}` equals
-`git rev-parse HEAD^{tree}` (the head branch is deleted on merge, so its commit
-is fetched by the PR ref), and the push run re-tests it on `main`. The PR's
+Strict checks: the tree CI tested is the tree that lands. The merge commit gets
+a new SHA, but the branch had to be up to date, so the PR head is its second
+parent and, right after the pull, `git rev-parse HEAD^2^{tree}` equals
+`git rev-parse HEAD^{tree}` (the head branch is deleted on merge, but its commit
+is in `main`'s history now), and the push run re-tests it on `main`. The PR's
 title already takes the repo's form (`chore: bump …`, the `commit-message`
 prefix). One PR at a time — after each merge the next is behind and needs
 `@dependabot rebase`. **Restart**
@@ -183,7 +183,9 @@ sudo systemctl restart watcher                 # then /health reports the SHA, a
 - **A security PR** (its body lists the advisory) is a lock-only fix: add its
   `_FLOORS` row (*Advisory floors*) as a commit pushed to its branch before the
   merge (CI re-runs on it; Dependabot then won't rebase that PR, so merge it
-  next, or bring it up to date with *Update branch*), or as a follow-up PR.
+  next, or bring it up to date with `gh pr update-branch <N> --rebase`: plain
+  *Update branch* leaves a "Merge branch 'main'" commit in `main`'s history), or
+  as a follow-up PR.
 - **A batch shares `uv.lock`**, as do the hand-made co-core re-locks (#408,
   #414), so after each landing the next PR may need `@dependabot rebase`.
   `audit.yml` runs on each one (report-only).
@@ -205,6 +207,6 @@ Take the bump: a re-run of the generator keeps an installed SHA pin
 renders the `pr` workflow (`.skills/merge_mode`): each run opens or updates one
 PR from `context/weekly-measurement`. `GITHUB_TOKEN` opened it, so no check runs
 on it until someone closes and reopens it. A run not on `main` fails before
-measuring (gregoryfoster/skills#683). `main` is squash-only, so the PR merged mid-run fails the
-run too: dispatch a fresh one (`gh workflow run context-cadence.yml`), never
-*Re-run jobs*.
+measuring (gregoryfoster/skills#683). A PR merged mid-run is in `main`'s history (merge
+commits, #500), so the run restarts the branch at its row; one closed unmerged mid-run fails
+the run: dispatch a fresh one (`gh workflow run context-cadence.yml`), never *Re-run jobs*.

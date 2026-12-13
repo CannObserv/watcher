@@ -76,9 +76,12 @@ def test_the_cadence_install_checks_clean() -> None:
 
 
 def _guidance() -> list[Path]:
-    """Every tracked file an agent follows to land a PR: the policy file, docs, workflows."""
+    """Every tracked file an agent follows to land a PR: the policy file, docs, workflows.
+
+    A pathspec ``*`` crosses ``/``, so the archival ``docs/plans/`` is excluded by name.
+    """
     out = subprocess.run(
-        ["git", "ls-files", "-z", "AGENTS.md", "docs/*.md", ".github/"],
+        ["git", "ls-files", "-z", "AGENTS.md", "docs/*.md", ".github/", ":(exclude)docs/plans/"],
         capture_output=True,
         text=True,
         check=True,

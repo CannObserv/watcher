@@ -18,9 +18,9 @@ shipping its longest dotted prefix, read from their installed file lists.
 
 **Scope:** ``src/`` and ``alembic/`` against ``[project.dependencies]``;
 ``tests/`` against those plus the ``dev`` group. ``scripts/`` is not swept —
-none of its scripts runs in the project environment; each names its own
-interpreter and requirements where it is invoked (``uv run --no-project
---with …``, or the system ``python3``).
+its scripts are tools, not the service. The co-pypi minter's ``google.auth``
+comes from its own locked group (``uv run --only-group co-pypi``, #507), which
+``tests/test_co_pypi.py`` pins, not from ``[project.dependencies]``.
 
 **And the converse** (``TestDeclarationsAreImported``, #283): a runtime
 declaration nothing under ``src/`` or ``alembic/`` imports is stale, unless

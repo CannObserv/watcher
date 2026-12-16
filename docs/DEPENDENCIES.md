@@ -13,10 +13,10 @@ The runtime dependencies that resolve from somewhere other than PyPI: co-core an
 `gs://co-gcs-pypi` stays as cannobserv's mirror, and nothing here reads it. Since cannobserv v0.41.0 every release publishes to the index, and the publish fails unless the index lists each file under its local sha256.
 
 **Auth: a token, per command.** The index takes the username `oauth2accesstoken` and an access token as the password, which uv reads from `UV_INDEX_CO_PYPI_USERNAME` / `UV_INDEX_CO_PYPI_PASSWORD`. **Never put either in an env file.**
-- **On the host,** which has no gcloud, `bash scripts/co-pypi.sh uv <command>` runs `scripts/co_pypi_token.py` under `uv run --no-project --with google-auth`. It mints the token from the key at `GOOGLE_APPLICATION_CREDENTIALS` (`/etc/watcher/.env`: `co-pypi-reader.json`, `roles/artifactregistry.reader`), then `exec`s the one `uv` command with the pair in its environment alone.
+- **On the host,** which has no gcloud, `bash scripts/co-pypi.sh uv <command>` runs `scripts/co_pypi_token.py` under `uv run --project <checkout> --frozen --only-group co-pypi`: `pyproject.toml`'s `co-pypi` group, from public PyPI, so it needs no token. It mints the token from the `co-pypi-reader` key (`roles/artifactregistry.reader`) at `CO_PYPI_KEY`, else `/etc/watcher/co-pypi-reader.json`, then `exec`s the one `uv` command with the pair in its environment alone.
   - It wraps nothing but `uv`, and never prints the token.
-  - It needs `source scripts/load-env.sh` first.
-  - Pinned by `tests/scripts/test_co_pypi_token.py`.
+  - Both `uv`s start from an allowlisted environment, so nothing a loaded env file carries (PATs, `DATABASE_URL`) reaches them; the env files need not be loaded.
+  - It is the **co-pypi set**, version 3 (#507): installed by `deploying-releases`' `install.sh --co-pypi` with the wheel fetcher (`scripts/co_pypi_wheels.py`) and the closure diff (`scripts/co_pypi_closure_diff.py`), never edited here. `install.sh --co-pypi --check` must read `current`; an upgrade is a skills bump plus `--replace`. Pinned by `tests/test_co_pypi*.py`.
 - **In CI,** each WIF auth step sets `token_format: access_token`, and only the `uv sync` step gets the pair, from the masked `steps.auth.outputs.access_token` (`tests/ci/test_co_pypi_ci.py`).
 - **Needs it:** every `uv lock`, even `--upgrade-package` of a PyPI package (measured: 401 on co-pypi, warm cache or cold), and a `uv sync` that has to download. Every recipe below that locks or syncs runs through the wrapper. **Doesn't:** `uv sync --locked --offline` (the start check), `uv audit --frozen`, a `uv run` whose venv already matches the lock.
 
@@ -51,7 +51,7 @@ On the host, after the merge, run `bash scripts/co-pypi.sh uv sync --locked`, th
 
 **Accepted limits:**
 - **The check runs only where it's wired in,** the unit and the dev server. A hand-run `uv run` in the deploy checkout still syncs the service's venv. Since #358 it can't download co-core without the wrapper, so it fails rather than installing something unchecked.
-- **The token reaches whatever the wrapped `uv` spawns:** the build backend for the editable project (and `git`, should a git source come back). CI's `uv sync` step is the same. The bound is `co-pypi-reader`'s read-only role and the token's hour.
+- **The token reaches whatever the wrapped `uv` spawns:** the build backend for the editable project (and `git`, should a git source come back), though nothing else from the caller's environment does (#507). CI's `uv sync` step is the same. The bound is `co-pypi-reader`'s read-only role and the token's hour.
 - **Dependabot's version lookup asks PyPI before the index,** where the co-core names are unclaimed. Who registers them is CannObserv/replicator#169's open decision. Both names are ignored, so the updater never looks them up, and uv's resolution (`explicit`, a source per name) never asks PyPI. Dropping an ignore brings the limit back: a `uv` PR that moves co-core, or takes its `source` off the index URL, is a stop.
 - **Rollback:** reverting #358 restores `find-links` and `scripts/sync_wheelhouse.py`; run it to refill `.wheelhouse/` before a restart. The deploy checkout's copy was deleted 2026-11-06, after part 1's first restart.
 

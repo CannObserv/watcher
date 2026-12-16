@@ -31,8 +31,9 @@ on:
 permissions:
   contents: read
 
+# ci.yml's key, for its reason (#510): one group per commit off a PR, not per ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

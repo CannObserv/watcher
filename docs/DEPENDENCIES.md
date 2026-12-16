@@ -98,36 +98,39 @@ granted. Past both, a token-exchange failure — the `github-ci` provider's
 attribute condition or the SA binding ([COMMANDS.md](COMMANDS.md) → *CI*). None is the bump's fault.
 
 **How one lands — by merge-commit PR, like everything else (#445, #500).** Dependabot opens
-the PR; the `main` ruleset merges it on GitHub only once `lint`, `test`,
-`integration` and `migrations` pass on a branch up to date with `main`. The host
-pulls afterwards:
+the PR; the `main` ruleset merges it on GitHub once `lint`, `test`, `integration` and
+`migrations` pass on its head. The branch needn't be up to date with `main` (#513), so
+`main`'s push run on the merge commit is the first test of the tree that lands, and the
+host pulls only what that run proved:
 
 ```bash
 # Read the action's release notes, not just the diff: a major bump can change inputs.
-gh pr comment <N> --body "@dependabot rebase"  # only if main moved; then the base check (unanswered? below)
-gh pr view <N> --json mergeStateStatus -q .mergeStateStatus  # CLEAN: on main; BEHIND/DIRTY: not yet; else: the exact form below
 gh pr checks <N> --watch --required            # the four required checks, green on the head
-gh pr merge <N> --merge                        # refused while the branch is behind or a check is red
-git pull --ff-only                             # on the host, in the main checkout: the deploy
+gh pr merge <N> --merge                        # refused while a check is red or the PR conflicts
+bash skills/shipping-work/scripts/pr-merge.sh wait-main "$(gh pr view <N> --json mergeCommit -q .mergeCommit.oid)"
+git fetch -q origin && git merge --ff-only <sha>  # wait-main's `green <sha>`; on the host, in the main checkout: the deploy
 ```
 
-**A moved head isn't a rebased one (#454).** A landing that conflicts in
-`uv.lock` makes Dependabot rebase the batch's other PRs onto it unasked, so by
-the next landing a head that moved is already behind. So the base check, not a
-force-push, says the request was answered. `BLOCKED` (read on an up-to-date
-head while its checks ran, #455) says only that the merge is blocked, not
-where the head sits, so anything but `CLEAN`, `BEHIND` or `DIRTY` goes to the
-exact form. It fetches the PR ref **first**, since `FETCH_HEAD` names the
-first ref fetched and `git fetch origin main "pull/<N>/head"` would test `main`
-against itself (`origin/main` still updates):
+Anything but `green` pulls nothing (`pr-merge.sh --help` names each exit); a red
+push run is a revert PR, the operator's call. A conflict (`DIRTY`) is Dependabot's: it
+rebases unasked.
+
+**A `uv` PR still lands on current `main` (#454, #513).** CI's `uv sync` takes no
+`--locked`, so a `uv.lock` that two PRs merged cleanly but nobody resolved fails first at
+the host's `--locked` sync, with `main` already holding it. So a `uv` PR merges only
+once its head contains `main`, and then the tree CI tested is the tree that lands.
+Action bumps skip this. `CLEAN` doesn't say it (a behind PR reads `CLEAN`,
+CannObserv/broker#182 V2), nor does a moved head; only the base check does. It fetches the PR ref
+**first**, since `FETCH_HEAD` names the first ref fetched:
 
 ```bash
 git fetch -q origin "pull/<N>/head" main && git merge-base --is-ancestor origin/main FETCH_HEAD  # 0: on main; 1: not yet; else: failed
+gh pr comment <N> --body "@dependabot rebase"  # on 1, then the base check again (unanswered? below)
 ```
 
-`--watch` starts once the base check passes **and** `gh pr checks <N>` lists
-the new head's runs: they register seconds after the push, and a watch begun
-earlier can report too soon (cosmetic; `gh pr merge` refuses regardless).
+`--watch` starts once `gh pr checks <N>` lists the head's runs: they register
+seconds after a push, and a watch begun earlier can report too soon (cosmetic;
+`gh pr merge` refuses regardless).
 
 Never GitHub's *Update branch* on a Dependabot PR nobody edited: it adds a commit
 that isn't Dependabot's, and Dependabot then stops rebasing that PR.
@@ -141,14 +144,8 @@ until one takes; a **group** PR unanswered twice gets `@dependabot recreate`
 instead: it rebuilds the PR from `main` (#442: the same diff, in 2 minutes) and
 drops any manual edit, so only on a PR nobody edited.
 
-Strict checks: the tree CI tested is the tree that lands. The merge commit gets
-a new SHA, with the PR head as its second parent; the branch had to be up to
-date, so right after the pull `git rev-parse HEAD^2^{tree}` equals
-`git rev-parse HEAD^{tree}` (the head branch is deleted on merge, but its commit
-is in `main`'s history now), and the push run re-tests it on `main`. The PR's
-title already takes the repo's form (`chore: bump …`, the `commit-message`
-prefix). One PR at a time — after each merge the next is behind and needs
-`@dependabot rebase`. **Restart**
+The PR's title already takes the repo's form (`chore: bump …`, the
+`commit-message` prefix). **Restart**
 (`sudo systemctl restart watcher`) only when the diff touches something outside
 `.github/`; an action bump never does.
 
@@ -187,7 +184,7 @@ sudo systemctl restart watcher                 # then /health reports the SHA, a
   *Update branch* leaves a "Merge branch 'main'" commit in `main`'s history), or
   as a follow-up PR.
 - **A batch shares `uv.lock`**, as do the hand-made co-core re-locks (#408,
-  #414), so after each landing the next PR may need `@dependabot rebase`.
+  #414), so after each landing the next PR fails the base check until rebased.
   `audit.yml` runs on each one (report-only).
 - **Between landings main is ahead of live,** which the synced venv covers: a
   crash restart starts the landed lock.

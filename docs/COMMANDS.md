@@ -387,7 +387,7 @@ are the rework when xdist is actually adopted.
 ## CI (#220)
 
 GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on push/PR to `main`, each a
-required check of the `main` ruleset, strict (#445): a
+required check of the `main` ruleset (#445), not strict (#513): a
 **lint** job (`ruff check` + `ruff format --check`), a **test** job
 (`pytest -m "not integration and not live"` with **no database** — its
 `TEST_DATABASE_URL` points at port 1, so an unmarked test that connects fails there), an
@@ -423,6 +423,19 @@ gcloud iam service-accounts add-iam-policy-binding \
   --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/912903030445/locations/global/workloadIdentityPools/github/attribute.repository/CannObserv/watcher"
 ```
+
+**Required, not strict (#513).** The ruleset doesn't require a branch to be up to
+date before merging (the vendor's `pr-mode.md`, *Recommended: required checks with strict
+off*): strict put every open PR behind at each merge, and `pr-merge.sh` refuses `BEHIND`.
+What still holds: every required check passes on the PR's head, a conflict (`DIRTY`)
+blocks, and every merge commit gets a full push run, which the pull waits for
+(`pr-merge.sh wait-main`: the on-green ship, and the Dependabot recipe in
+[DEPENDENCIES.md](DEPENDENCIES.md)). What goes: the pre-merge run on the head combined
+with current `main`, which a `uv` PR keeps by the base check. `@dependabot rebase` only
+on a conflict or for that check. **Change the ruleset by API, never the Settings
+checkbox:** unticking it on broker dropped the whole `required_status_checks` rule
+(CannObserv/broker#182). `PUT` the live `rules` with only `strict` changed, then diff
+`jq -S` copies from before and after.
 
 **The runner is pinned to the host's release (#365).** Every `ci.yml` job and
 `audit.yml`'s run `ubuntu-24.04`, never `ubuntu-latest`: the backup rehearsal runs

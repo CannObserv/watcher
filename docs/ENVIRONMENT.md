@@ -81,16 +81,16 @@ pattern — see [BUS.md](BUS.md).
 | `WATCHER_CONDITIONAL_GET_ENABLED` | env | no | Which items may replay stored conditional-GET validators (#269). Unset/falsey → off for everything and every command is byte-identical to the pre-#269 one; `true` → the whole fleet; anything else is read as a comma-separated list of WatchedItem ids, which is the canary position. Safe only while replicator#17 and #249 part 1 are both deployed — a validator sent to a Replicator that classifies 304 as a plain fetch failure marks a healthy item ERROR on every no-change check, and Archiver notifies a user from the `watch_error` fact it stages |
 | `WATCHER_VALIDATOR_MAX_AGE_HOURS` | env | no | How long a stored validator pair may be replayed before one unconditional re-fetch is forced (default `168`). The residual net under the deterministic invalidation rules — an origin whose ETag tracks a template rather than the watched region would otherwise hold a fingerprint inherited indefinitely. Not the blob-renewal bound: replay also stops at half the fact's `blob_expires_at` horizon whatever this is set to (#339, [CONDITIONAL-GET.md](CONDITIONAL-GET.md)). An unparseable value falls back to the default rather than raising, and a zero or negative value disables replay entirely (logged at INFO): the knob must not be able to wedge the issue path |
 | `CO_PYPI_KEY` | shell, normally unset | no | Overrides where `scripts/co-pypi.sh` reads the `co-pypi-reader` key; default `/etc/watcher/co-pypi-reader.json` (#507). |
-| `GOOGLE_APPLICATION_CREDENTIALS` | `/etc/watcher/.env` | no | **No watcher code reads it since #507** (it named the `co-pypi-reader` key for #358's minter; the backup takes its own from its unit, `%d/gcs`). While the line stays, any Google client in the service or a loaded shell finds that identity through it. Removing the line is the operator's. |
 | `UV_INDEX_CO_PYPI_*` | one `uv` command **only** | for `uv lock` | co-pypi auth, set by `scripts/co-pypi.sh` or CI; **never** in an env file ([DEPENDENCIES.md](DEPENDENCIES.md)). |
 | `WATCHER_FETCH_MAX_REISSUES` | env | no | Re-issues per fetch intent before it fails with ERROR health (default `3`). Caps the *lineage*, not one path: the reaper's stall sweep, the process reaper and the processor's `input_unreadable` (#275) all read it, one counter spanning both legs (#326) |
 | `WATCHER_PROCESS_COMMAND_TIMEOUT_SECONDS` | env | no | How long an in-flight process command may go without a fact before the reaper may re-issue it (default `1800`) — **only once the processor has read past it** (answered a command published after it); otherwise it is held. Unparseable → the default |
 | `WATCHER_PROCESS_COMMAND_HARD_LIMIT_SECONDS` | env | no | How long a process command may stay in flight (or unpublished) at all before its lineage ends, consuming or not (default `86400`): the check fails `processing_timeout` and the item goes ERROR (#326). The command whose failure fact was refused never gets one (processor#17) |
 | `WATCHER_DEV_BUS_REDIS_URL` | `.env` | no | Scratch-bus opt-in for `scripts/dev_server.sh`; without it the dev server **clears** an inherited `WATCHER_BUS_REDIS_URL` (and `WATCHER_BUS_ENABLED`) so it cannot publish policy onto the production stream. With it, the script exports both, since the flag is otherwise unit-only |
 
-**Retired variables.** Removed from `/etc/watcher/.env` (under #277, #376 and
-#379) after each was confirmed to have no reader in `src/` or `scripts/`
-(`tests/test_notification_subsystem_retired.py` pins #376's and #379's). Historical
+**Retired variables.** Removed from `/etc/watcher/.env` (under #277, #376, #379
+and #507) after each was confirmed to have no reader in `src/` or `scripts/`
+that takes it from that file (`tests/test_notification_subsystem_retired.py`
+pins #376's and #379's). Historical
 plan documents under `docs/plans/` still describe them and are left as written
 — they are a record of what was true then, not instructions:
 
@@ -108,6 +108,7 @@ plan documents under `docs/plans/` still describe them and are left as written
 | `WATCHER_PUBLIC_BASE_URL`, `WATCHER_DEV_PUBLIC_BASE_URL` | The dashboard base notification links were built from (#296 D6). No link is built any more (#379); the operator removed the production line after #379 went live |
 | `WATCHER_DIFF_MAX_INPUT_BYTES` | The change diff's input cap (#222). The diff went with the notification renderer (#379). Never set in production |
 | `GCS_BLOB_CREDENTIALS` | The `co-gcs-blob-reader` key (`/etc/watcher/co-gcs-blob-reader.json`) the change diff read the processor's stored texts with (#275, #350). `src/core/blobs.py` went with the diff (#379); the operator removes the line and the key file after #379 is live |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Named the `co-pypi-reader` key for #358's minter. The shared co-pypi set (#507) takes that key from `/etc/watcher/co-pypi-reader.json`, or `CO_PYPI_KEY`, never from this variable; the operator removed the line 2026-12-16. The **name** is still live in the backup unit, which sets it to its own credential copy (`%d/gcs`); `src/ops/backup.py` refuses any other path ([RECOVERY.md](RECOVERY.md)) |
 
 **Watcher's Redis use.** The broker is its own VM, operated from
 CannObserv/broker (archiver#193 D6; archiver#109 before that). Watcher published

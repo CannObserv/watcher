@@ -83,7 +83,7 @@ bash scripts/dev_server.sh
 
 Shells load two env files in order (later overrides earlier); the service loads only the first (#296 D5):
 
-1. `/etc/watcher/.env` — production secrets (`DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`). Persistent, managed manually on the VM.
+1. `/etc/watcher/.env` — production secrets (`DATABASE_URL`). Persistent, managed manually on the VM.
 2. `.env` (repo root, git-ignored) — dev/agent secrets (`GH_TOKEN`, `TEST_DATABASE_URL`). Never commit.
 
 The notifier credentials and their unit-only file are retired (#379); `tests/test_notification_subsystem_retired.py` forbids their names. History: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).

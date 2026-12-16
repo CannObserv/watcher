@@ -53,6 +53,9 @@ dev = [
     "pyyaml>=6.0.4,<7",
     "ruff>=0.17.6,<0.18",
 ]
+# scripts/co-pypi.sh runs its minter in this group, --frozen, before any token
+# exists: public PyPI only (#507, the co-pypi set's contract).
+co-pypi = ["google-auth[requests]>=2,<3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -80,7 +83,17 @@ target-version = "py312"
 # it. docs/plans/ is a dated record, and reformatting its samples rewrites what
 # was proposed; skills/ serves vendored content through symlinks, and its file
 # symlinks dangle in CI, whose checkout skips the skills-vendor/ submodules.
-extend-exclude = ["skills-vendor/", "skills/", "docs/plans/", "alembic/versions/"]
+# The co-pypi set's three Python files are installed copies under a sha256
+# marker (#507): a ruff --fix or format pass would read as a hand edit.
+extend-exclude = [
+    "skills-vendor/",
+    "skills/",
+    "docs/plans/",
+    "alembic/versions/",
+    "scripts/co_pypi_token.py",
+    "scripts/co_pypi_wheels.py",
+    "scripts/co_pypi_closure_diff.py",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP"]

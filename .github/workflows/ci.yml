@@ -13,7 +13,7 @@ permissions:
 # Cancel superseded runs on the same PR; never cancel runs on main (keep
 # CI signal for every commit that lands on the protected branch).
 # A push keys on its SHA, not the ref: a group keeps one pending run and
-# cancels the older whatever cancel-in-progress says (#510).
+# cancels the older one, whatever cancel-in-progress says (#510).
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

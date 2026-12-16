@@ -11,8 +11,8 @@ name: audit
 # workflow, not a ci.yml job: the epic gate reads ci.yml's jobs alone.
 #
 # The weekly run reads the lock nobody touched, since disclosures arrive without
-# commits. Push and PR runs read a lock a change ships: watcher lands by a local
-# merge and a push, so push carries the same filter PRs do.
+# commits. Push and PR runs read a lock a change ships: watcher lands by a
+# merge-commit PR (#445), and the merge's push to main carries the same filter.
 #
 # No secret and no OIDC token: `uv audit --frozen` reads uv.lock without the
 # co-pypi index (#358), so it needs no WIF. tests/ci/test_audit_workflow.py pins this.
@@ -31,7 +31,7 @@ on:
 permissions:
   contents: read
 
-# ci.yml's key, for its reason (#510): one group per commit off a PR, not per ref.
+# ci.yml's key, for its reason (#510): outside a PR, one group per commit, not per ref.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

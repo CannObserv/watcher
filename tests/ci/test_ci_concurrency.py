@@ -37,6 +37,7 @@ def _concurrency(workflow: Path) -> dict:
 
 @pytest.mark.parametrize("workflow", KEYED, ids=lambda p: p.name)
 def test_push_groups_on_the_commit(workflow: Path) -> None:
+    """A push groups on its SHA; a pull request on its head ref."""
     group = _concurrency(workflow).get("group")
     assert group == GROUP, (
         f"{workflow.name} groups on {group!r}. A ref-keyed group holds one pending "
@@ -47,5 +48,6 @@ def test_push_groups_on_the_commit(workflow: Path) -> None:
 
 @pytest.mark.parametrize("workflow", KEYED, ids=lambda p: p.name)
 def test_only_pull_requests_cancel_in_progress(workflow: Path) -> None:
+    """Only a pull request run cancels the run in progress."""
     cancel = _concurrency(workflow).get("cancel-in-progress")
     assert cancel == CANCEL, f"{workflow.name} cancel-in-progress is {cancel!r}, want {CANCEL!r}"

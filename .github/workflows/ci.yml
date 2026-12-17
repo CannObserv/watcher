@@ -69,7 +69,15 @@ jobs:
         env:
           UV_INDEX_CO_PYPI_USERNAME: oauth2accesstoken
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
+
+      # #518: a lock merged from two clean PRs can match pyproject.toml yet
+      # pin one package beside another's conflicting requirement. No uv sync
+      # or uv lock form reads those; this does, on the installed set. No
+      # index, no token. One job is enough: all four sync the same set.
+      - name: uv pip check
+        working-directory: watcher
+        run: uv pip check
 
       - name: ruff check
         working-directory: watcher
@@ -124,7 +132,7 @@ jobs:
         env:
           UV_INDEX_CO_PYPI_USERNAME: oauth2accesstoken
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
 
       # Local-gate attestation (#456): shipping-work's push.sh, with
       # .skills/attest-local-gate on, posts gate/local = success on a commit
@@ -236,7 +244,7 @@ jobs:
         env:
           UV_INDEX_CO_PYPI_USERNAME: oauth2accesstoken
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
 
       # The test job's attest step, identical (#456; see there).
       - name: attest (gate/local)
@@ -345,7 +353,7 @@ jobs:
         env:
           UV_INDEX_CO_PYPI_USERNAME: oauth2accesstoken
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
 
       # Independent migration-chain smoke-check (#234): apply the full chain
       # end-to-end against an empty Postgres. Catches a broken migration that

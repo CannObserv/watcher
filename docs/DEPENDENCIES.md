@@ -106,7 +106,6 @@ host pulls only what that run proved:
 ```bash
 # Read the action's release notes, not just the diff: a major bump can change inputs.
 gh pr checks <N> --watch --required            # the four required checks, green on the head
-# A uv PR: the base check (below) passes here, right before its merge
 gh pr merge <N> --merge                        # refused while a check is red or the PR conflicts
 bash skills/shipping-work/scripts/pr-merge.sh wait-main "$(gh pr view <N> --json mergeCommit -q .mergeCommit.oid)"
 git fetch -q origin && git merge --ff-only <sha>  # wait-main's `green <sha>`; on the host, in the main checkout: the deploy
@@ -116,19 +115,12 @@ Anything but `green` pulls nothing (`pr-merge.sh --help` names each exit); a red
 push run is a revert PR, the operator's call. A conflict (`DIRTY`) is Dependabot's: it
 rebases unasked, unless someone edited the PR (*A security PR*, below).
 
-**A `uv` PR still lands on current `main` (#454, #513).** CI's `uv sync` takes no
-`--locked`, so a `uv.lock` that two PRs merged cleanly but nobody resolved fails first at
-the host's `--locked` sync, with `main` already holding it. So `uv` PRs land one at a
-time, each merged only while its head contains `main`; then the tree CI tested is the
-tree that lands.
-Action bumps skip this. `CLEAN` doesn't say it (a behind PR reads `CLEAN`,
-CannObserv/broker#182 V2), nor does a moved head; only the base check does. It fetches the PR ref
-**first**, since `FETCH_HEAD` names the first ref fetched:
-
-```bash
-git fetch -q origin "pull/<N>/head" main && git merge-base --is-ancestor origin/main FETCH_HEAD  # 0: on main; 1: not yet; else: failed
-gh pr comment <N> --body "@dependabot rebase"  # on 1, then the base check again (unanswered? below)
-```
+**CI checks the lock (#518), so `uv` PRs needn't land one at a time.** Every CI
+sync is `--locked`, which refuses a lock stale against `pyproject.toml`, and `lint`
+runs `uv pip check`, which refuses one whose packages conflict (measured: no `uv
+sync` or `uv lock --check` form reads that). Two `uv` PRs that merge cleanly into a
+bad lock turn `main`'s push run red, so `wait-main` pulls nothing: a re-lock or
+revert PR.
 
 `--watch` starts once `gh pr checks <N>` lists the head's runs: they register
 seconds after a push, and a watch begun earlier can report too soon (cosmetic;
@@ -138,7 +130,7 @@ Never GitHub's *Update branch* on a Dependabot PR nobody edited: it adds a commi
 that isn't Dependabot's, and Dependabot then stops rebasing that PR.
 
 **A rebase request can go unanswered** (6 of 20 in the first `uv` batch, #416).
-If the base check still fails about 6 minutes after the request, with no
+If the PR hasn't moved about 6 minutes after `@dependabot rebase`, with no
 Dependabot reply and no *Dependabot Updates* job running, post it again: only a
 push onto current `main` answers it. A reply is an answer (it refuses a PR
 someone edited): read it, don't re-post. A single-package PR gets re-posts
@@ -186,7 +178,7 @@ sudo systemctl restart watcher                 # then /health reports the SHA, a
   *Update branch* leaves a "Merge branch 'main'" commit in `main`'s history), or
   as a follow-up PR.
 - **A batch shares `uv.lock`**, as do the hand-made co-core re-locks (#408,
-  #414), so after each landing the next PR fails the base check until rebased.
+  #414): a landing can leave the next one conflicting, which Dependabot rebases unasked.
   `audit.yml` runs on each one (report-only).
 - **Between landings main is ahead of live,** which the synced venv covers: a
   crash restart starts the landed lock.

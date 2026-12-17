@@ -13,7 +13,7 @@ metadata in the resolved environment.
 **Precondition:** the environment is synced from ``uv.lock``. The comparison is
 against *installed* metadata, so a venv holding a different version than the
 lock answers about the wrong distribution in either direction. CI syncs before
-running (``uv sync --group dev``); locally, run ``uv sync`` after editing
+running (``uv sync --locked --group dev``); locally, run ``uv sync`` after editing
 dependencies.
 
 **Not covered, deliberately:** the inverse risk — a dependency dropping a

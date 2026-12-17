@@ -388,7 +388,7 @@ are the rework when xdist is actually adopted.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs four jobs on push/PR to `main`, each a
 required check of the `main` ruleset (#445), not strict (#513): a
-**lint** job (`ruff check` + `ruff format --check`), a **test** job
+**lint** job (`uv pip check`, `ruff check`, `ruff format --check`), a **test** job
 (`pytest -m "not integration and not live"` with **no database** — its
 `TEST_DATABASE_URL` points at port 1, so an unmarked test that connects fails there), an
 **integration** job (`pytest -m integration` against its own `postgres:16`, then
@@ -398,7 +398,7 @@ upgrade head` from an empty `postgres:16` then `alembic check` for drift). No
 job checks out a sibling repo — #254 removed the `archiver-client` path dep
 that `lint` and `migrations` needed, and #311 the `test` job's archiver alembic
 run. The four Python jobs authenticate **keyless via WIF**
-(`vars.GCP_WIF_PROVIDER` → `co-pypi-reader` SA), whose access token `uv sync`
+(`vars.GCP_WIF_PROVIDER` → `co-pypi-reader` SA), whose access token `uv sync --locked`
 alone takes for the co-pypi index (#358). The migrations job needs
 nothing from archiver either — the #234 squash collapsed the pre-existing
 chain into a self-contained genesis baseline (`2addddea0b03`) that references
@@ -431,8 +431,8 @@ What still holds: every required check passes on the PR's head, a conflict (`DIR
 blocks, and every merge commit gets a full push run, which the pull waits for
 (`pr-merge.sh wait-main`: the on-green ship, and the Dependabot recipe in
 [DEPENDENCIES.md](DEPENDENCIES.md)). What goes: the pre-merge run on the head combined
-with current `main`, which a `uv` PR keeps by the base check. `@dependabot rebase` only
-for that check: Dependabot rebases a conflict unasked. **Change the ruleset by API, never the Settings
+with current `main`; for `uv.lock`, the push run's `--locked` syncs and `uv pip check`
+stand in (#518). **Change the ruleset by API, never the Settings
 checkbox:** unticking it on broker dropped the whole `required_status_checks` rule
 (CannObserv/broker#182). `PUT` the live `rules` with only `strict` changed, then diff
 `jq -S` copies from before and after.

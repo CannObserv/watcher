@@ -30,7 +30,7 @@ To add a new external skill repo: follow the `managing-skills` skill.
 
 | Skill | Triggers / when to invoke |
 |---|---|
-| `reviewing-code-python-fastapi` | CR, code review |
+| `reviewing-code` | CR, code review. Detects the stack itself (`=== Stack ===`: python, service, fastapi) |
 | `reviewing-architecture` | AR, architecture review |
 | `enforcing-architecture` | add a fitness function, enforce this contract, lock this rule (delegated to by `reviewing-architecture` on a `fitness` directive) |
 | `shipping-work` | ship it, push GH, close GH, wrap up. Detects the stack itself (`Detected: … uv … fastapi`); watcher's wrapper and knobs: *Shipping* below |

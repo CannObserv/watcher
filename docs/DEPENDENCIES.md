@@ -130,8 +130,8 @@ Never GitHub's *Update branch* on a Dependabot PR nobody edited: it adds a commi
 that isn't Dependabot's, and Dependabot then stops rebasing that PR.
 
 **A rebase request can go unanswered** (6 of 20 in the first `uv` batch, #416).
-If the PR hasn't moved about 6 minutes after `@dependabot rebase`, with no
-Dependabot reply and no *Dependabot Updates* job running, post it again: only a
+Post `@dependabot rebase` for a conflict Dependabot hasn't rebased; if the PR
+hasn't moved about 6 minutes later, with no Dependabot reply and no *Dependabot Updates* job running, post it again: only a
 push onto current `main` answers it. A reply is an answer (it refuses a PR
 someone edited): read it, don't re-post. A single-package PR gets re-posts
 until one takes; a **group** PR unanswered twice gets `@dependabot recreate`

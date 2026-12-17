@@ -65,7 +65,7 @@ The exe.dev proxy forwards 3000–9999; dev server at `https://co-watcher.exe.xy
 
 **Port 8000 belongs to systemd. Never start uvicorn manually on port 8000.**
 
-After the PR merges: `git pull --ff-only` here, then `sudo systemctl restart watcher`. After DB model changes: `uv run alembic upgrade head` then restart. Logs: `sudo journalctl -u watcher -f`.
+After the PR merges and `main`'s push run is green (#513): `git pull --ff-only` here, then `sudo systemctl restart watcher`. After DB model changes: `uv run alembic upgrade head` then restart. Logs: `sudo journalctl -u watcher -f`.
 
 Dev server (port 8001, leaves prod alone):
 

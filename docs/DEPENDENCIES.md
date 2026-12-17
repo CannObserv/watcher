@@ -131,10 +131,10 @@ that isn't Dependabot's, and Dependabot then stops rebasing that PR.
 
 **A rebase request can go unanswered** (6 of 20 in the first `uv` batch, #416).
 Post `@dependabot rebase` for a conflict Dependabot hasn't rebased; if the PR
-hasn't moved about 6 minutes later, with no Dependabot reply and no *Dependabot Updates* job running, post it again: only a
-push onto current `main` answers it. A reply is an answer (it refuses a PR
-someone edited): read it, don't re-post. A single-package PR gets re-posts
-until one takes; a **group** PR unanswered twice gets `@dependabot recreate`
+hasn't moved about 6 minutes later, with no Dependabot reply and no *Dependabot
+Updates* job running, post it again: only a push onto current `main` answers it.
+A reply is an answer (it refuses a PR someone edited): read it, don't re-post. A
+single-package PR gets re-posts until one takes; a **group** PR unanswered twice gets `@dependabot recreate`
 instead: it rebuilds the PR from `main` (#442: the same diff, in 2 minutes) and
 drops any manual edit, so only on a PR nobody edited.
 
@@ -178,7 +178,7 @@ sudo systemctl restart watcher                 # then /health reports the SHA, a
   *Update branch* leaves a "Merge branch 'main'" commit in `main`'s history), or
   as a follow-up PR.
 - **A batch shares `uv.lock`**, as do the hand-made co-core re-locks (#408,
-  #414): a landing can leave the next one conflicting, which Dependabot rebases unasked.
+  #414): a landing can leave the next PR conflicting, which Dependabot rebases unasked.
   `audit.yml` runs on each one (report-only).
 - **Between landings main is ahead of live,** which the synced venv covers: a
   crash restart starts the landed lock.

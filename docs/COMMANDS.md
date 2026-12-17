@@ -139,7 +139,7 @@ needs the same flag, or it emits plain text alongside the JSON records.
 
 ### Testing code changes against the live site
 
-After the PR merges, pull it into this checkout and restart the service to pick up changes:
+After the PR merges and `main`'s push run on it is green (*CI* → *Required, not strict*), pull it into this checkout and restart the service to pick up changes:
 
 ```bash
 git pull --ff-only
@@ -432,7 +432,7 @@ blocks, and every merge commit gets a full push run, which the pull waits for
 (`pr-merge.sh wait-main`: the on-green ship, and the Dependabot recipe in
 [DEPENDENCIES.md](DEPENDENCIES.md)). What goes: the pre-merge run on the head combined
 with current `main`, which a `uv` PR keeps by the base check. `@dependabot rebase` only
-on a conflict or for that check. **Change the ruleset by API, never the Settings
+for that check: Dependabot rebases a conflict unasked. **Change the ruleset by API, never the Settings
 checkbox:** unticking it on broker dropped the whole `required_status_checks` rule
 (CannObserv/broker#182). `PUT` the live `rules` with only `strict` changed, then diff
 `jq -S` copies from before and after.

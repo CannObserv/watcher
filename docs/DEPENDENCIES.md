@@ -106,6 +106,7 @@ host pulls only what that run proved:
 ```bash
 # Read the action's release notes, not just the diff: a major bump can change inputs.
 gh pr checks <N> --watch --required            # the four required checks, green on the head
+# A uv PR: the base check (below) passes here, right before its merge
 gh pr merge <N> --merge                        # refused while a check is red or the PR conflicts
 bash skills/shipping-work/scripts/pr-merge.sh wait-main "$(gh pr view <N> --json mergeCommit -q .mergeCommit.oid)"
 git fetch -q origin && git merge --ff-only <sha>  # wait-main's `green <sha>`; on the host, in the main checkout: the deploy
@@ -113,12 +114,13 @@ git fetch -q origin && git merge --ff-only <sha>  # wait-main's `green <sha>`; o
 
 Anything but `green` pulls nothing (`pr-merge.sh --help` names each exit); a red
 push run is a revert PR, the operator's call. A conflict (`DIRTY`) is Dependabot's: it
-rebases unasked.
+rebases unasked, unless someone edited the PR (*A security PR*, below).
 
 **A `uv` PR still lands on current `main` (#454, #513).** CI's `uv sync` takes no
 `--locked`, so a `uv.lock` that two PRs merged cleanly but nobody resolved fails first at
-the host's `--locked` sync, with `main` already holding it. So a `uv` PR merges only
-once its head contains `main`, and then the tree CI tested is the tree that lands.
+the host's `--locked` sync, with `main` already holding it. So `uv` PRs land one at a
+time, each merged only while its head contains `main`; then the tree CI tested is the
+tree that lands.
 Action bumps skip this. `CLEAN` doesn't say it (a behind PR reads `CLEAN`,
 CannObserv/broker#182 V2), nor does a moved head; only the base check does. It fetches the PR ref
 **first**, since `FETCH_HEAD` names the first ref fetched:
@@ -146,8 +148,8 @@ drops any manual edit, so only on a PR nobody edited.
 
 The PR's title already takes the repo's form (`chore: bump …`, the
 `commit-message` prefix). **Restart**
-(`sudo systemctl restart watcher`) only when the diff touches something outside
-`.github/`; an action bump never does.
+(`sudo systemctl restart watcher`) only when the pull brought something outside
+`.github/` (`git diff --name-only HEAD@{1} HEAD`); an action bump alone never does.
 
 **A `uv` bump also needs the host's venv to match before any restart.** The
 unit's start step is `uv sync --locked --offline`, fail-closed (*The start

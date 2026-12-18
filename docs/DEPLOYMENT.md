@@ -130,10 +130,10 @@ change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on c
    `bash scripts/co-pypi.sh uv sync --locked` and check again.
 5. `scripts/pre-ship.sh` in the branch's worktree, merge, `wait-main`, pull.
 
-- **No restart:** the installer swaps by rename, so the running uv keeps its file.
+- **No restart** [traced]: the installer swaps by rename, so the running uv keeps its file.
 - **Cache buckets move:** a fresh venv or a lock change syncs through `co-pypi.sh`.
-- **Rollback:** copy each back beside its target and `mv` it over (a `cp` onto a
-  running binary fails), restore the receipt, revert the pins.
+- **Rollback** [untested]: copy each back beside its target and `mv` it over (a
+  `cp` onto a running binary fails), restore the receipt, revert the pins.
 - **From 3 to the pull** the pin test fails on the host, and with it every other
   branch's pre-ship: ship nothing else.
 

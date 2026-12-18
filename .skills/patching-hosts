@@ -82,6 +82,12 @@ hold tailscale tailscale-archive-keyring tailscale
 # it. Named, because the remote is the deploy key's SSH alias, which the
 # probe can't read as a GitHub repo.
 owner /home/exedev/watcher self
+# The host's uv, from Astral's standalone installer as root (#525): the unit
+# runs it, and CI's setup-uv pins its version (#522), so its upgrade is a
+# change here. The probe lists it with its age, and never a newer version.
+# Procedure: docs/DEPLOYMENT.md, The host's uv.
+owner /usr/local/bin/uv self
+owner /usr/local/bin/uvx self
 
 # --- callers --------------------------------------------------------------
 # None: the service serves only /health and /ready (#378), and every sibling

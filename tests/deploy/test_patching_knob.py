@@ -35,6 +35,8 @@ tracked files, run everywhere, plus the installed apt pins on the host:
   restarter scan doesn't read, so they need none (#385).
 - **The tree's owner is named**: the remote is the deploy key's SSH alias
   (``github-watcher:``), which the probe can't read as a GitHub repo.
+- **So is the host's uv** (#525): ``/usr/local/bin/uv`` and ``uvx``, by exact
+  path. The unit runs it and CI pins it (#522), so its upgrade is this repo's.
 - **No ``image-owner`` and no private ``caller``**: this repo is public
   (gregoryfoster/skills#350).
 - **A prune's soak ending is not a lapse** (#440). Past its review-by date, a
@@ -59,6 +61,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 KNOB = REPO_ROOT / ".skills" / "patching-hosts"
 READ_KNOB = REPO_ROOT / "skills" / "patching-hosts" / "scripts" / "read-knob.sh"
 INSTALLED_UNIT = Path("/etc/systemd/system/watcher.service")
+UNIT = REPO_ROOT / "deploy" / "watcher.service"
+#: What uv's standalone installer puts in place, its receipt's ``binaries``
+#: (``/root/.config/uv/uv-receipt.json``, which exedev can't read; #525).
+UV_BINARIES = ("uv", "uvx")
 #: The cohort disk GC's timer, installed from its layer, never from deploy/ (#385).
 GC_TIMER = Path("/usr/local/lib/systemd/system/cannobserv-disk-gc.timer")
 GC_TIMER_DROPIN = Path("/etc/systemd/system/cannobserv-disk-gc.timer.d")
@@ -371,6 +377,31 @@ def test_each_timer_service_is_an_unprivileged_non_restarter(unit: str, user: st
 
 def test_the_repo_owns_its_own_tree() -> None:
     assert ["/home/exedev/watcher", "self"] in _named("owner")
+
+
+def _unit_uv() -> Path:
+    """The uv ``deploy/watcher.service`` starts the service with."""
+    (start,) = [v for v in directive_values(UNIT.read_text(), "ExecStart") if v.strip()]
+    return Path(start.split(maxsplit=1)[0])
+
+
+def test_the_repo_owns_the_hosts_uv() -> None:
+    """The unit runs it and CI pins it (#522), so its upgrade is this repo's (#525).
+
+    Exact paths, never a ``uv*`` glob, which would claim any later tool."""
+    uv = _unit_uv()
+    owned = {glob for glob, owner in _named("owner") if owner == "self"}
+    assert {str(uv.parent / name) for name in UV_BINARIES} <= owned
+
+
+def test_each_owned_binary_is_on_the_host() -> None:
+    """A line that matches nothing is the probe's ``owner:<glob>`` finding (#508),
+    which the reader doesn't evaluate."""
+    if not _on_host():
+        pytest.skip("not the host")
+    for glob, _ in _named("owner"):
+        if glob.startswith("/usr/local/bin/"):
+            assert Path(glob).is_file(), f"owner {glob}: no such binary"
 
 
 def test_the_service_is_the_runbook_service() -> None:

@@ -50,12 +50,12 @@ dev = [
     "pytest-cov>=7.1.0,<8",
     # Imported directly by tests/ci/ and others to read the workflow, Dependabot
     # and pre-commit configs (#352); declared, not relied on via pre-commit.
-    "pyyaml>=6.0.4,<7",
-    "ruff>=0.17.6,<0.18",
+    "pyyaml>=6.0.5,<7",
+    "ruff>=0.17.7,<0.18",
 ]
 # scripts/co-pypi.sh runs its minter in this group, --frozen, before any token
 # exists: public PyPI only (#507, the co-pypi set's contract).
-co-pypi = ["google-auth[requests]>=2,<3"]
+co-pypi = ["google-auth[requests]>=2.63.6,<3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

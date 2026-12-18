@@ -114,6 +114,30 @@ trap: the skill's `SKILL.md` → *The run*.
     `soak-ended` finding; any other lapsed exception, `purged:` included,
     still fails it.
 
+### The host's uv (#525)
+
+`/usr/local/bin/uv` and `uvx`, from Astral's standalone installer as root
+(receipt `/root/.config/uv/uv-receipt.json`). The unit runs it, and so do
+`dev_server.sh` and `co-pypi.sh`; the interpreter is apt's, not uv's. The knob names
+this repo its owner; the probe never reports a newer one. **An upgrade is one
+change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on copies (#525):
+
+1. On a branch, move the five `version:` pins (`ci.yml` ×4, `audit.yml`).
+2. `sudo mkdir /root/uv-rollback-<old>`, then `sudo cp -p` both binaries and the receipt into it.
+3. `sudo /usr/local/bin/uv self update --dry-run <version>`, then for real.
+4. **At once**, as exedev in the deploy checkout:
+   `/usr/local/bin/uv sync --locked --offline` exits 0, else
+   `bash scripts/co-pypi.sh uv sync --locked` and check again.
+5. `scripts/pre-ship.sh` in the branch's worktree, merge, `wait-main`, pull.
+
+- **No restart** [traced]: the installer swaps by rename, so the running uv keeps its file.
+- **Cache buckets moved** (0.13.17, 0.14.0): a fresh venv or a lock change syncs
+  through `co-pypi.sh`.
+- **Rollback** [untested]: copy each back beside its target and `mv` it over (a
+  `cp` onto a running binary fails), restore the receipt, revert the pins.
+- **From 3 to the pull** the pin test fails on the host, and with it every other
+  branch's pre-ship: ship nothing else.
+
 ### Managing the Service
 
 ```bash

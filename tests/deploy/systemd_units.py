@@ -4,6 +4,7 @@ Shared by ``test_installed_unit_matches_repo`` and ``test_memory_dropins``: both
 read ``deploy/`` unit files, and a sign or suffix parsed differently in each
 would let one assert what the other contradicts. ``test_memory_dropins`` and
 ``test_earlyoom_decline`` both read a unit's live ``oom_score_adj``.
+``tests/ci/test_uv_pin.py`` and ``test_patching_knob`` both name the unit's uv.
 """
 
 import shutil
@@ -79,3 +80,28 @@ def live_main_pid_adj(unit: str) -> int | None:
     if not pid or pid == "0":
         return None
     return int(Path(f"/proc/{pid}/oom_score_adj").read_text())
+
+
+#: systemd's executable prefixes (``-``, ``+``, ``@``, ``:``, ``!``, ``!!``).
+EXEC_PREFIXES = "-+@:!"
+
+
+def unit_uv(unit: str) -> str:
+    """The one absolute uv every ``ExecStartPre=``/``ExecStart=`` line runs.
+
+    Shared by ``tests/ci/test_uv_pin.py`` (#522) and ``test_patching_knob``
+    (#525): the uv CI pins and the uv the knob owns are one binary.
+    """
+    paths = set()
+    for line in unit.splitlines():
+        key, sep, command = line.partition("=")
+        # An empty ``ExecStart=`` is systemd's reset, not a command.
+        if not sep or key not in ("ExecStartPre", "ExecStart") or not command.strip():
+            continue
+        executable = command.split(maxsplit=1)[0].lstrip(EXEC_PREFIXES)
+        if Path(executable).name == "uv":
+            paths.add(executable)
+    assert len(paths) == 1, f"the unit runs one uv, found {paths or 'none'}"
+    (path,) = paths
+    assert Path(path).is_absolute(), f"{path}: the unit names uv by absolute path"
+    return path

@@ -25,14 +25,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.deploy.systemd_units import unit_uv
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 REPO_UNIT = ROOT / "deploy" / "watcher.service"
 INSTALLED_UNIT = Path("/etc/systemd/system/watcher.service")
 SETUP_UV = "astral-sh/setup-uv@"
 EXACT = re.compile(r"\d+\.\d+\.\d+")
-#: systemd's executable prefixes (``-``, ``+``, ``@``, ``:``, ``!``, ``!!``).
-EXEC_PREFIXES = "-+@:!"
 
 
 def _on_host() -> bool:
@@ -61,23 +61,6 @@ def _pin() -> str:
     return version
 
 
-def _unit_uv(unit: str) -> str:
-    """The one absolute uv every ``ExecStartPre=``/``ExecStart=`` line runs."""
-    paths = set()
-    for line in unit.splitlines():
-        key, sep, command = line.partition("=")
-        # An empty ``ExecStart=`` is systemd's reset, not a command.
-        if not sep or key not in ("ExecStartPre", "ExecStart") or not command.strip():
-            continue
-        executable = command.split(maxsplit=1)[0].lstrip(EXEC_PREFIXES)
-        if Path(executable).name == "uv":
-            paths.add(executable)
-    assert len(paths) == 1, f"the unit runs one uv, found {paths or 'none'}"
-    (path,) = paths
-    assert Path(path).is_absolute(), f"{path}: the unit names uv by absolute path"
-    return path
-
-
 def _uv_version(binary: str) -> str:
     """``X.Y.Z`` from ``<binary> --version`` (``uv 0.13.5 (x86_64-unknown-linux-gnu)``)."""
     out = subprocess.run([binary, "--version"], capture_output=True, text=True, check=True).stdout
@@ -96,13 +79,13 @@ def test_every_setup_uv_step_pins_one_exact_version() -> None:
 
 
 def test_the_unit_runs_one_absolute_uv() -> None:
-    _unit_uv(REPO_UNIT.read_text(encoding="utf-8"))
+    unit_uv(REPO_UNIT.read_text(encoding="utf-8"))
 
 
 def test_ci_uv_matches_the_hosts() -> None:
     if not _on_host():
         pytest.skip(f"{INSTALLED_UNIT} not present: not a host running the service")
-    binary = _unit_uv(INSTALLED_UNIT.read_text(encoding="utf-8"))
+    binary = unit_uv(INSTALLED_UNIT.read_text(encoding="utf-8"))
     host = _uv_version(binary)
     assert _pin() == host, (
         f"the host's {binary} is {host}, CI's setup-uv steps pin {_pin()}: move every "
@@ -122,7 +105,7 @@ def test_ci_uv_matches_the_hosts() -> None:
     ],
 )
 def test_unit_uv_takes_the_executable_past_any_prefix(unit: str, path: str) -> None:
-    assert _unit_uv(unit) == path
+    assert unit_uv(unit) == path
 
 
 @pytest.mark.parametrize(
@@ -135,7 +118,7 @@ def test_unit_uv_takes_the_executable_past_any_prefix(unit: str, path: str) -> N
 )
 def test_unit_uv_refuses_two_a_relative_or_no_uv(unit: str) -> None:
     with pytest.raises(AssertionError):
-        _unit_uv(unit)
+        unit_uv(unit)
 
 
 def test_a_host_that_moves_no_longer_matches(tmp_path: Path) -> None:

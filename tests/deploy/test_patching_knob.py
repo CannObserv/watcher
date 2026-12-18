@@ -55,7 +55,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.deploy.systemd_units import directive_values
+from tests.deploy.systemd_units import directive_values, unit_uv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KNOB = REPO_ROOT / ".skills" / "patching-hosts"
@@ -379,17 +379,11 @@ def test_the_repo_owns_its_own_tree() -> None:
     assert ["/home/exedev/watcher", "self"] in _named("owner")
 
 
-def _unit_uv() -> Path:
-    """The uv ``deploy/watcher.service`` starts the service with."""
-    (start,) = [v for v in directive_values(UNIT.read_text(), "ExecStart") if v.strip()]
-    return Path(start.split(maxsplit=1)[0])
-
-
 def test_the_repo_owns_the_hosts_uv() -> None:
     """The unit runs it and CI pins it (#522), so its upgrade is this repo's (#525).
 
     Exact paths, never a ``uv*`` glob, which would claim any later tool."""
-    uv = _unit_uv()
+    uv = Path(unit_uv(UNIT.read_text()))
     owned = {glob for glob, owner in _named("owner") if owner == "self"}
     assert {str(uv.parent / name) for name in UV_BINARIES} <= owned
 

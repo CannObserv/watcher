@@ -66,7 +66,8 @@ def _unit_uv(unit: str) -> str:
     paths = set()
     for line in unit.splitlines():
         key, sep, command = line.partition("=")
-        if not sep or key not in ("ExecStartPre", "ExecStart"):
+        # An empty ``ExecStart=`` is systemd's reset, not a command.
+        if not sep or key not in ("ExecStartPre", "ExecStart") or not command.strip():
             continue
         executable = command.split(maxsplit=1)[0].lstrip(EXEC_PREFIXES)
         if Path(executable).name == "uv":
@@ -117,6 +118,7 @@ def test_ci_uv_matches_the_hosts() -> None:
             "/usr/local/bin/uv",
         ),
         ("ExecStartPre=-/bin/bash -c 'uv x'\nExecStart=!/opt/uv/bin/uv run x\n", "/opt/uv/bin/uv"),
+        ("ExecStart=\nExecStart=/usr/local/bin/uv run x\n", "/usr/local/bin/uv"),
     ],
 )
 def test_unit_uv_takes_the_executable_past_any_prefix(unit: str, path: str) -> None:

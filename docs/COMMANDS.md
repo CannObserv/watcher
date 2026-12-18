@@ -448,11 +448,11 @@ of any other major, naming the skew, and the `integration` job's no-skip check
 turns that skip red. `context-cadence.yml` stays on `ubuntu-latest`: it is
 generated, and it is outside the gate.
 
-**So is CI's uv (#522).** Every `setup-uv` step sets `version:` to the host's uv
-(`/usr/local/bin/uv`, the one the unit runs), so CI's lock checks and `uv audit`
-run the uv of the unit's `uv sync --locked --offline`. Upgrading the host's uv
-moves the pin in the same change: on the host, `tests/ci/test_uv_pin.py` fails
-until it does. Never `[tool.uv] required-version`: uv enforces it on the unit too.
+**So is CI's uv (#522).** Every `setup-uv` step sets `version:` to the uv the
+unit runs, so CI's lock checks and `uv audit` run the uv of the unit's
+`uv sync --locked --offline`; on the host, `tests/ci/test_uv_pin.py` fails until
+they match. The upgrade: [DEPLOYMENT.md](DEPLOYMENT.md#the-hosts-uv-525). Never
+`[tool.uv] required-version`: uv enforces it on the unit too.
 
 **The lock audit is not CI's gate (#397).** `.github/workflows/audit.yml`'s one
 job, `uv audit (report-only)`, runs `scripts/audit_lock.sh` weekly, on demand, and

@@ -46,7 +46,7 @@ jobs:
         with:
           # The host's uv, exactly: it judges uv.lock as the unit does. Moving the
           # host's uv moves this pin, in every step (tests/ci/test_uv_pin.py, #522).
-          version: "0.13.5"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
 
@@ -116,7 +116,7 @@ jobs:
         with:
           # The host's uv, exactly: it judges uv.lock as the unit does. Moving the
           # host's uv moves this pin, in every step (tests/ci/test_uv_pin.py, #522).
-          version: "0.13.5"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
 
@@ -231,7 +231,7 @@ jobs:
         with:
           # The host's uv, exactly: it judges uv.lock as the unit does. Moving the
           # host's uv moves this pin, in every step (tests/ci/test_uv_pin.py, #522).
-          version: "0.13.5"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
 
@@ -343,7 +343,7 @@ jobs:
         with:
           # The host's uv, exactly: it judges uv.lock as the unit does. Moving the
           # host's uv moves this pin, in every step (tests/ci/test_uv_pin.py, #522).
-          version: "0.13.5"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
 

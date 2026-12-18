@@ -131,7 +131,8 @@ change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on c
 5. `scripts/pre-ship.sh` in the branch's worktree, merge, `wait-main`, pull.
 
 - **No restart** [traced]: the installer swaps by rename, so the running uv keeps its file.
-- **Cache buckets move:** a fresh venv or a lock change syncs through `co-pypi.sh`.
+- **Cache buckets moved** (0.13.17, 0.14.0): a fresh venv or a lock change syncs
+  through `co-pypi.sh`.
 - **Rollback** [untested]: copy each back beside its target and `mv` it over (a
   `cp` onto a running binary fails), restore the receipt, revert the pins.
 - **From 3 to the pull** the pin test fails on the host, and with it every other

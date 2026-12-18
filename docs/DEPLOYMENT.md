@@ -125,7 +125,8 @@ change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on c
 1. On a branch, move the five `version:` pins (`ci.yml` ×4, `audit.yml`).
 2. `sudo cp -p` both binaries and the receipt to a root-only dir off `PATH`.
 3. `sudo /usr/local/bin/uv self update --dry-run <version>`, then for real.
-4. **At once**, here: `/usr/local/bin/uv sync --locked --offline` exits 0, else
+4. **At once**, as exedev in the deploy checkout:
+   `/usr/local/bin/uv sync --locked --offline` exits 0, else
    `bash scripts/co-pypi.sh uv sync --locked` and check again.
 5. `scripts/pre-ship.sh` in the branch's worktree, merge, `wait-main`, pull.
 

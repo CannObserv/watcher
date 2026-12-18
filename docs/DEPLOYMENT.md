@@ -120,7 +120,7 @@ trap: the skill's `SKILL.md` → *The run*.
 (receipt `/root/.config/uv/uv-receipt.json`). The unit runs it, and so do
 `dev_server.sh` and `co-pypi.sh`; the interpreter is apt's, not uv's. The knob names
 this repo its owner; the probe never reports a newer one. **An upgrade is one
-change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on copies (#525):
+change**, since CI pins it (#522). Steps 1–5 ran for 0.13.5 → 0.14.0 (#532):
 
 1. On a branch, move the five `version:` pins (`ci.yml` ×4, `audit.yml`).
 2. `sudo mkdir /root/uv-rollback-<old>`, then `sudo cp -p` both binaries and the receipt into it.
@@ -130,8 +130,8 @@ change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on c
    `bash scripts/co-pypi.sh uv sync --locked` and check again.
 5. `scripts/pre-ship.sh` in the branch's worktree, merge, `wait-main`, pull.
 
-- **No restart** [traced]: the installer swaps by rename, so the running uv keeps its file.
-- **Cache buckets moved** (0.13.17, 0.14.0): a fresh venv or a lock change syncs
+- **No restart:** the installer swaps by rename; the service ran on, its old uv `(deleted)`.
+- **Cache buckets move:** a fresh venv offline fails; it, or a lock change, syncs
   through `co-pypi.sh`.
 - **Rollback** [untested]: copy each back beside its target and `mv` it over (a
   `cp` onto a running binary fails), restore the receipt, revert the pins.

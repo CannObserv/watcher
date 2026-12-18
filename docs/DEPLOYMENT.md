@@ -123,7 +123,7 @@ this repo its owner; the probe never reports a newer one. **An upgrade is one
 change**, since CI pins it (#522). Steps 2–3 are untested; 4 was measured on copies (#525):
 
 1. On a branch, move the five `version:` pins (`ci.yml` ×4, `audit.yml`).
-2. `sudo cp -p` both binaries and the receipt to `/root/uv-rollback-<old>/`.
+2. `sudo mkdir /root/uv-rollback-<old>`, then `sudo cp -p` both binaries and the receipt into it.
 3. `sudo /usr/local/bin/uv self update --dry-run <version>`, then for real.
 4. **At once**, as exedev in the deploy checkout:
    `/usr/local/bin/uv sync --locked --offline` exits 0, else

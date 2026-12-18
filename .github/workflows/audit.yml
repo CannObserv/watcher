@@ -51,7 +51,7 @@ jobs:
         with:
           # The host's uv, exactly: it judges uv.lock as the unit does. Moving the
           # host's uv moves this pin, in every step (tests/ci/test_uv_pin.py, #522).
-          version: "0.13.5"
+          version: "0.14.0"
           # --frozen downloads no package, so there is nothing to cache, and so
           # nothing to prune (tests/ci/test_dependabot.py).
           enable-cache: false

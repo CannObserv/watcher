@@ -51,6 +51,7 @@ import math
 import re
 import subprocess
 from datetime import date, timedelta
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -393,9 +394,11 @@ def test_each_owned_binary_is_on_the_host() -> None:
     which the reader doesn't evaluate."""
     if not _on_host():
         pytest.skip("not the host")
+    binaries = [str(p) for p in Path("/usr/local/bin").iterdir() if p.is_file()]
     for glob, _ in _named("owner"):
         if glob.startswith("/usr/local/bin/"):
-            assert Path(glob).is_file(), f"owner {glob}: no such binary"
+            # The knob's globs take ``*`` and ``?``, as fnmatch does.
+            assert any(fnmatchcase(b, glob) for b in binaries), f"owner {glob}: no such binary"
 
 
 def test_the_service_is_the_runbook_service() -> None:

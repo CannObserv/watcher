@@ -54,8 +54,11 @@ def _setup_uv_versions() -> dict[str, object]:
 
 
 def _pin() -> str:
-    (version,) = set(_setup_uv_versions().values())
-    return str(version)
+    versions = _setup_uv_versions()
+    distinct = {str(v) for v in versions.values()}
+    assert len(distinct) == 1, f"one uv for every setup-uv step, found {versions}"
+    (version,) = distinct
+    return version
 
 
 def _unit_uv(unit: str) -> str:
@@ -87,9 +90,7 @@ def test_every_setup_uv_step_pins_one_exact_version() -> None:
     assert versions, "no setup-uv step found — the derivation broke"
     unpinned = sorted(step for step, version in versions.items() if version is None)
     assert not unpinned, f"setup-uv installs the latest uv without version: {unpinned}"
-    distinct = {str(v) for v in versions.values()}
-    assert len(distinct) == 1, f"one uv for every step, found {versions}"
-    (version,) = distinct
+    version = _pin()
     assert EXACT.fullmatch(version), f"{version!r}: an exact X.Y.Z, never a range or latest"
 
 

@@ -210,7 +210,7 @@ class TestFailureFacts:
 
     async def test_a_reason_newer_than_the_pinned_emit_still_settles(self, db_session):
         # cannobserv#887: Processor after processor#224 sends attempts_exhausted
-        # and processor_version (#225), which the pinned Emit model refuses to
+        # and processor_version (processor#225), which the pinned Emit model refuses to
         # build; the consumer's model takes the reason as an opaque str.
         row = await _issued(db_session)
         frame = to_wire(_failed(row).payload)

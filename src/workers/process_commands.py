@@ -224,11 +224,12 @@ async def _decide(
       judged and the fault is the processor's, so a processor-fault failure —
       the pair cleared, no re-fetch — under that reason, not the spec's;
     * anything else — empty on the last spec (D5, the #258 rule), any other
-      terminal reason, ``extraction_error`` from the processor's strike cap
-      (processor#17) included — is the extraction-failure path. The strike cap
-      stays here because a timeout or crash can't be told from a document that
-      defeats the parser (cannobserv#536). ``detail`` is recorded, never
-      branched on.
+      terminal reason — is the extraction-failure path. That includes the
+      processor's strike cap: ``attempts_exhausted`` (cannobserv#887), or
+      ``extraction_error`` from a Processor before processor#224. A timeout or
+      crash can't be told from a document that defeats the parser
+      (cannobserv#536); the token now names that, and the path is unchanged.
+      ``detail`` is recorded, never branched on.
     """
     watched_item = await session.get(WatchedItem, row.watched_item_id)
     newest_applied = (

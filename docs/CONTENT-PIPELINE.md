@@ -200,11 +200,11 @@ already closed decides nothing.
   `apply_extraction_outcome` (history, #293 renewal, Option A), `SUCCEEDED`,
   validators recorded with the outcome. Empty on the last spec or any terminal
   reason → extraction failure, `processing_failed` (detail audited, never
-  branched on); the processor's strike cap (`extraction_error`) is one of them.
-  `input_unreadable` → forced re-fetch under the #275 cap, counted across both
-  legs. `dead_lettered` — the processor's escape cap, the command quarantined
-  in `content.process.dlq` (#386) — blames the processor, not the spec: the
-  check fails under that reason, the pair is cleared, nothing re-fetches.
+  branched on), the strike cap's `attempts_exhausted` too (`extraction_error`
+  before processor#224). `input_unreadable` → forced re-fetch under the #275
+  cap, across both legs. `dead_lettered` — the escape cap, the command
+  quarantined in `content.process.dlq` (#386) — blames the processor, not the
+  spec: the check fails under that reason, the pair cleared, nothing re-fetches.
 - **Downtime** is delay: the reaper logs `processing delayed` with item ids;
   the hard limit or re-issue cap fails the check (`processing_timeout`) and
   clears the pair (#363) — the same processor-fault closer as `dead_lettered`.

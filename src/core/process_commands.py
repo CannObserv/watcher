@@ -61,7 +61,8 @@ INPUT_UNREADABLE_REASON = "input_unreadable"
 # content.process.dlq. Terminal, no re-fetch, and the processor's fault — not
 # the spec's or the bytes' — so it fails the check as a processor fault (#386)
 # and is relayed verbatim as the item's health reason. The strike cap, which
-# the handler caught, still arrives as extraction_error.
+# the handler caught, is attempts_exhausted (cannobserv#887; extraction_error
+# before processor#224): an extraction failure either way.
 DEAD_LETTERED_REASON = "dead_lettered"
 
 PROCESS_COMMAND_TIMEOUT_ENV = "WATCHER_PROCESS_COMMAND_TIMEOUT_SECONDS"

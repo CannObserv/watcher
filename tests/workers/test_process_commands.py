@@ -720,7 +720,8 @@ class TestDecisiveApply:
         assert len(await _audits(db_session, EventType.CHECK_EXTRACTION_FAILED)) == 1
 
     @pytest.mark.parametrize(
-        "reason", ["extraction_error", "unsupported_media_type", "invalid_input"]
+        "reason",
+        ["extraction_error", "attempts_exhausted", "unsupported_media_type", "invalid_input"],
     )
     async def test_a_terminal_failure_is_an_extraction_failure(
         self, db_session, monkeypatch, reason
@@ -1053,10 +1054,13 @@ class TestDeadLettered:
     """#386: Processor's two caps blame different parties (cannobserv#536).
 
     The **strike cap** — every attempt timed out, crashed or raised outside the
-    parser, caught by the handler — still sends ``extraction_error``: it can't
-    be told from a document that defeats the parser, so it stays the
-    extraction-failure path. The **escape cap** — the attempt at the cap raised
-    past the handler, and the command goes to ``content.process.dlq`` — sends
+    parser, caught by the handler — sends ``attempts_exhausted``
+    (cannobserv#887), or ``extraction_error`` from a Processor before
+    processor#224. Either way it is the extraction-failure path: a timeout or
+    crash can't be told from a document that defeats the parser, which the
+    token now names instead of sharing ``extraction_error``. The **escape
+    cap** — the attempt at the cap raised past the handler, and the command
+    goes to ``content.process.dlq`` — sends
     ``dead_lettered``. That one judged nothing and is the processor's fault: a
     processor-fault failure that clears the validators and never re-fetches,
     the shape a processing timeout already takes, audited
@@ -1078,11 +1082,11 @@ class TestDeadLettered:
         await db_session.refresh(item)
         return result, fetch, item
 
-    async def test_the_strike_cap_is_still_an_extraction_failure(self, db_session, monkeypatch):
+    @pytest.mark.parametrize("reason", ["attempts_exhausted", "extraction_error"])
+    async def test_the_strike_cap_is_an_extraction_failure(self, db_session, monkeypatch, reason):
+        # extraction_error: the strike cap from a Processor before processor#224.
         result, fetch, item = await self._decide(
-            db_session,
-            monkeypatch,
-            _failed("extraction_error", "gave up on attempt 3: timed out"),
+            db_session, monkeypatch, _failed(reason, "gave up on attempt 3: timed out")
         )
 
         assert result == {"error": "extraction_failed"}

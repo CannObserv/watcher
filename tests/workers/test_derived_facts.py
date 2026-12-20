@@ -13,6 +13,7 @@ What the consumer owes the process leg:
 """
 
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -206,6 +207,23 @@ class TestFailureFacts:
         assert row.failure_detail == "past the TTL"
         assert row.fact_at == NOW
         assert defer.calls == [row.command_id]
+
+    async def test_a_reason_newer_than_the_pinned_emit_still_settles(self, db_session):
+        # cannobserv#887: Processor after processor#224 sends attempts_exhausted
+        # and processor_version (#225), which the pinned Emit model refuses to
+        # build; the consumer's model takes the reason as an opaque str.
+        row = await _issued(db_session)
+        frame = to_wire(_failed(row).payload)
+        payload = json.loads(frame["payload"])
+        payload |= {"reason": "attempts_exhausted", "processor_version": "0.60.0+1"}
+        frame["payload"] = json.dumps(payload)
+        message = from_wire(frame, topic=streams.CONTENT_DERIVED, message_id="1-2")
+
+        outcome = await process_derived_message(db_session, message, defer=_DeferSpy())
+
+        assert outcome == "failure_recorded"
+        assert row.status == ProcessCommandStatus.FAILED
+        assert row.failure_reason == "attempts_exhausted"
 
     async def test_nonterminal_failure_only_refreshes_the_signal(self, db_session):
         row = await _issued(db_session)

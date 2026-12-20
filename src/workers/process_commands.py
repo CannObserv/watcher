@@ -228,8 +228,9 @@ async def _decide(
       processor's strike cap: ``attempts_exhausted`` (cannobserv#887), or
       ``extraction_error`` from a Processor before processor#224. A timeout or
       crash can't be told from a document that defeats the parser
-      (cannobserv#536); the token now names that, and the path is unchanged.
-      ``detail`` is recorded, never branched on.
+      (cannobserv#536): ``attempts_exhausted`` names that ambiguity, which
+      ``extraction_error`` carries unnamed. ``detail`` is recorded, never
+      branched on.
     """
     watched_item = await session.get(WatchedItem, row.watched_item_id)
     newest_applied = (

@@ -218,12 +218,14 @@ class TestFailureFacts:
         payload |= {"reason": "attempts_exhausted", "processor_version": "0.60.0+1"}
         frame["payload"] = json.dumps(payload)
         message = from_wire(frame, topic=streams.CONTENT_DERIVED, message_id="1-2")
+        defer = _DeferSpy()
 
-        outcome = await process_derived_message(db_session, message, defer=_DeferSpy())
+        outcome = await process_derived_message(db_session, message, defer=defer)
 
         assert outcome == "failure_recorded"
         assert row.status == ProcessCommandStatus.FAILED
         assert row.failure_reason == "attempts_exhausted"
+        assert defer.calls == [row.command_id]
 
     async def test_nonterminal_failure_only_refreshes_the_signal(self, db_session):
         row = await _issued(db_session)

@@ -199,6 +199,7 @@ async def process_watch_check_message(
             "check_command_id": command.command_id,
             "watched_item_id": str(item.id),
             "fetch_command_id": result.get("issued"),
+            "is_active": item.is_active,
         },
     )
     return "accepted"

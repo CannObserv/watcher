@@ -107,14 +107,15 @@ class TestAccepted:
         assert await client.xlen(streams.CONTENT_FETCH) == 1
         assert await _rejections(db_session) == []
 
-    async def test_an_inactive_item_is_checked_like_any_other(self, db_session):
+    async def test_an_inactive_item_is_checked_like_any_other(self, db_session, caplog):
         """#540: a check is one fetch, and ``is_active`` describes the schedule.
         The item stays off it: the command does not reactivate anything."""
         wi = await make_watched_item(db_session, is_active=False)
         client = fakeredis.FakeAsyncRedis()
         message = _command(wi.archiver_info_item_id)
 
-        outcome = await _process(db_session, message, client)
+        with caplog.at_level("INFO", logger="src.workers.watch_check"):
+            outcome = await _process(db_session, message, client)
 
         assert outcome == "accepted"
         (row,) = await _fetches(db_session, wi)
@@ -124,6 +125,9 @@ class TestAccepted:
         assert await _rejections(db_session) == []
         await db_session.refresh(wi)
         assert wi.is_active is False
+        # The journal alone can say the item was inactive.
+        (logged,) = [r for r in caplog.records if r.getMessage() == "watch_check accepted"]
+        assert logged.is_active is False
 
     async def test_audits_the_request_with_its_source(self, db_session):
         wi = await make_watched_item(db_session)

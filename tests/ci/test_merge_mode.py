@@ -76,6 +76,16 @@ def test_the_cadence_starts_its_own_pr_checks() -> None:
     }
 
 
+def test_the_cadence_approves_only_its_own_push() -> None:
+    """The repo is public: a run held on a fork's PR is never this job's to approve."""
+    (step,) = yaml.safe_load(CADENCE.read_text())["jobs"]["start-checks"]["steps"]
+    assert step["env"]["PUSHED"] == "${{ needs.measure.outputs.pushed }}"
+    (listing,) = re.findall(r"HELD=\$\(gh api .*?\) \|\| \{", step["run"], re.DOTALL)
+    assert "head_sha=$PUSHED&" in listing
+    assert r"select(.head_repository.full_name == \"$GITHUB_REPOSITORY\")" in listing
+    assert re.findall(r"for ID in (.*?);", step["run"]) == ["$HELD"]
+
+
 def test_the_vendored_reader_prints_pr() -> None:
     """``shipping-work``'s own reader, run in this repo whatever pytest's cwd."""
     out = subprocess.run(

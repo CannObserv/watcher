@@ -116,8 +116,8 @@ runs Step 8 there. A red or missing check, a timeout or a merge refusal stops it
 again. The `main` ruleset has no bypass, so
 the two automated pushers open PRs too: the daily skills refresh one from `skills/submodule-refresh`
 (`GH_TOKEN` from `.env`, so CI runs on it), and `context-cadence.yml` one from
-`context/weekly-measurement` (`GITHUB_TOKEN`, so no check runs until someone closes and reopens
-it). Every host-side reader takes the knob from the primary checkout, never a worktree's (the
+`context/weekly-measurement` (`GITHUB_TOKEN`, so GitHub holds its CI until the workflow's own
+`start-checks` job approves it, #539). Every host-side reader takes the knob from the primary checkout, never a worktree's (the
 workflow reads its own checkout);
 [tests/ci/test_merge_mode.py](../tests/ci/test_merge_mode.py) pins it and the cadence render.
 

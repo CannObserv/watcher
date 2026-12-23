@@ -26,6 +26,7 @@ INSTALL_CADENCE_SH = REPO_ROOT / "skills" / "curating-context" / "scripts" / "in
 INSTALLED_UNIT = Path("/etc/systemd/system/watcher.service")
 DEPENDENCIES_MD = REPO_ROOT / "docs" / "DEPENDENCIES.md"
 SQUASH_MERGE = re.compile(r"gh pr merge\b[^\n]*--squash\b")
+EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 
 
 def _vendored(script: Path) -> Path:
@@ -46,9 +47,33 @@ def test_the_cadence_is_rendered_for_pr() -> None:
     text = CADENCE.read_text()
     workflow = yaml.safe_load(text)
     assert workflow["permissions"] == {"contents": "write", "pull-requests": "write"}
-    (job,) = workflow["jobs"].values()
-    assert "Read the merge mode" in [step.get("name") for step in job["steps"]]
+    measure = workflow["jobs"]["measure"]
+    assert "permissions" not in measure, "a job-level block would replace the workflow's"
+    assert "Read the merge mode" in [step.get("name") for step in measure["steps"]]
     assert "PR_BRANCH=context/weekly-measurement" in text
+
+
+def test_the_cadence_starts_its_own_pr_checks() -> None:
+    """``start-checks`` approves the CI GitHub holds on the weekly PR (#539).
+
+    Its token may approve, dispatch and cancel any run here, so what this pins is
+    the isolation: that one permission, no checkout, no action, no secret.
+    """
+    workflow = yaml.safe_load(CADENCE.read_text())
+    assert set(workflow["jobs"]) == {"measure", "start-checks"}
+    assert "env" not in workflow, "a workflow-level env would reach start-checks"
+    assert workflow["jobs"]["measure"]["outputs"] == {
+        "pushed": "${{ steps.commit.outputs.pushed }}"
+    }
+    job = workflow["jobs"]["start-checks"]
+    assert job["permissions"] == {"actions": "write"}
+    assert job["needs"] == "measure"
+    assert job["if"] == "needs.measure.outputs.pushed != ''"
+    assert [step["uses"] for step in job["steps"] if "uses" in step] == []
+    assert set(EXPRESSION.findall(yaml.safe_dump(job, width=10_000))) == {
+        "github.token",
+        "needs.measure.outputs.pushed",
+    }
 
 
 def test_the_vendored_reader_prints_pr() -> None:

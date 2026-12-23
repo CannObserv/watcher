@@ -197,8 +197,9 @@ Take the bump: a re-run of the generator keeps an installed SHA pin
 (gregoryfoster/skills#373; `--check` says `checkout pin: kept`). Since #445 it
 renders the `pr` workflow (`.skills/merge_mode`): each run opens or updates one
 PR from `context/weekly-measurement`. `GITHUB_TOKEN` pushes it, so GitHub holds its
-CI for approval; the `start-checks` job (`actions: write` alone) approves the held runs (#539). If
-a check still waits, approve it by hand or close and reopen the PR. A run not on `main` fails before
+CI for approval; the `start-checks` job (`actions: write` alone) approves the held runs (#539).
+It is skipped when `measure` goes red after its push: then approve them by hand, or close and
+reopen the PR. A run not on `main` fails before
 measuring (gregoryfoster/skills#683). A PR merged mid-run is in `main`'s history (merge
 commits, #500), so the run restarts the branch at its row; one closed unmerged mid-run fails
 the run: dispatch a fresh one (`gh workflow run context-cadence.yml`), never *Re-run jobs*.

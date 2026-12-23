@@ -1,9 +1,9 @@
 """Check-now's pre-flight as a core service (#371).
 
 Its caller is the ``info.watch-check`` consumer; the API route that shared
-it went with ``/api/v1`` (#378). Each refusal
-mirrors a short-circuit in ``check_watched_item`` or its issue path: a check
-that could not run is refused up front rather than accepted over a no-op.
+it went with ``/api/v1`` (#378). A check that could not run is refused up
+front rather than accepted over a no-op. An inactive item's can run: a check is
+one fetch, and ``is_active`` describes the schedule (#540).
 """
 
 from datetime import UTC, datetime
@@ -29,17 +29,19 @@ async def test_a_runnable_item_is_not_refused(db_session):
     assert verdict.open_command is None
 
 
-@pytest.mark.parametrize(
-    ("fields", "refusal"),
-    [
-        ({"is_active": False}, CheckRefusal.PAUSED),
-        ({"domain_suspended": True}, CheckRefusal.DOMAIN_SUSPENDED),
-    ],
-)
-async def test_each_state_the_task_skips_is_refused(db_session, fields, refusal):
-    wi = await make_watched_item(db_session, **fields)
+async def test_an_inactive_item_is_not_refused(db_session):
+    """#540: ``is_active`` gates the schedule, not one commanded fetch."""
+    wi = await make_watched_item(db_session, is_active=False)
 
-    assert (await preflight_check(db_session, wi)).refusal is refusal
+    assert (await preflight_check(db_session, wi)).refusal is None
+
+
+@pytest.mark.parametrize("is_active", [True, False])
+async def test_a_suspended_domain_is_refused(db_session, is_active):
+    """The host's break-glass holds whatever the item's own state."""
+    wi = await make_watched_item(db_session, is_active=is_active, domain_suspended=True)
+
+    assert (await preflight_check(db_session, wi)).refusal is CheckRefusal.DOMAIN_SUSPENDED
 
 
 async def test_no_url_is_refused(db_session):
@@ -47,13 +49,6 @@ async def test_no_url_is_refused(db_session):
     wi.effective_url = ""
 
     assert (await preflight_check(db_session, wi)).refusal is CheckRefusal.NO_URL
-
-
-async def test_paused_wins_over_domain_suspended(db_session):
-    """First match wins: the item's own state before its host's."""
-    wi = await make_watched_item(db_session, is_active=False, domain_suspended=True)
-
-    assert (await preflight_check(db_session, wi)).refusal is CheckRefusal.PAUSED
 
 
 @pytest.mark.parametrize(

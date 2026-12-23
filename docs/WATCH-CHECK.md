@@ -2,8 +2,9 @@
 
 Archiver asks Watcher to "check this item now" with a `watch_check` command on
 `info.watch-check` (#371; contract `docs/change_bus/watch.md` at cannobserv
-v0.37.0). Watcher is the stream's one consumer group. Nobody issues commands
-until F4 (#376), and Watcher holds group read only, so it cannot `XADD` one.
+v0.37.0). Watcher is the stream's one consumer group. Archiver has issued
+commands since F4 (CannObserv/archiver#370, on since 2026-11-09). Watcher holds
+group read only, so it cannot `XADD` one.
 
 ## The consumer: `src/workers/watch_check.py`
 
@@ -56,11 +57,18 @@ helper. Its other caller, `POST /api/v1/watched-items/{id}/check-now`, went with
 
 | Refusal | `check_rejected.reason` |
 |---|---|
-| paused (`is_active` false) | `paused` |
 | domain suspended | `domain_suspended` |
 | no `effective_url` | `no_url` |
 | a fetch command open (pending publish, in flight, processing) | `fetch_open` |
 | no WatchedItem for `info_item_id`, or the id is not a ULID | `unknown_item`, `info_source_id` null |
+
+**An inactive item is checked like any other** (#540, reversing that part of
+#371). A check is one fetch; `is_active` describes the schedule, and only
+`schedule_tick` and `check_watched_item` gate on it. The item stays off the
+schedule, so its status reads `applied_active: false` beside a fresh
+`last_full_fetch_at`. Watcher never sends `paused` now; the token stays in
+co-core's vocabulary for older frames. Archived items arrive as inactive too,
+and Watcher cannot tell them apart: Archiver sends no checks for those.
 
 ## The outcome is a level
 

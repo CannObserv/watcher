@@ -1420,6 +1420,40 @@ class TestCommandedCheckRepublish:
         )
         republish.assert_awaited_once()
 
+    @pytest.mark.parametrize(
+        ("fields", "health"),
+        [
+            pytest.param(_completed(), WatchHealthStatus.OK, id="success"),
+            pytest.param(
+                _failed("extraction_error"), WatchHealthStatus.ERROR, id="extraction-failure"
+            ),
+        ],
+    )
+    async def test_an_inactive_items_check_completes_like_any_other(
+        self, db_session, monkeypatch, fields, health
+    ):
+        """#540: a check on an unwatched item is applied and announced too. A
+        gate on ``is_active`` here would leave Archiver's command unanswered."""
+        row = await _decisive(
+            db_session,
+            fetch_over={"check_command_id": "01CHECK"},
+            item_over={"health_status": health, "is_active": False, "last_checked_at": None},
+            **fields,
+        )
+        _wire(db_session, monkeypatch)
+        _spy_change_fact(monkeypatch)
+        republish = AsyncMock()
+        monkeypatch.setattr(fc_mod, "defer_status_republish", republish)
+
+        await apply_process_fact(row.command_id, bus_client=fakeredis.FakeAsyncRedis())
+
+        republish.assert_awaited_once()
+        item = (await db_session.execute(select(WatchedItem))).scalar_one()
+        await db_session.refresh(item)
+        assert item.health_status == health
+        assert item.last_checked_at is not None
+        assert item.is_active is False
+
     async def test_a_scheduled_success_still_does_not(self, db_session, monkeypatch):
         republish = await self._run(
             db_session, monkeypatch, commanded=False, health=WatchHealthStatus.OK, **_completed()

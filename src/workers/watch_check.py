@@ -23,19 +23,21 @@ Per command (``WatchCheckCommand``, cannobserv ``docs/change_bus/watch.md``):
   lets that mint a second ``event_id``, and Archiver closes by ``command_id``.
 * **Refused** — no item, or check-now's pre-flight (``src.core.check_now``)
   says no → a ``check_rejected`` fact through #369's outbox, committed here.
-  The vocabulary is closed and has no archived token: an archived item is
-  inactive, so it is ``paused`` (operator decision on #371). ``unknown_item``
-  is the one reason that names no ``info_source_id``.
+  The vocabulary is closed; its ``paused`` is no longer sent (#540).
+  ``unknown_item`` is the one reason that names no ``info_source_id``.
 * **Accepted** — a forced full fetch, issued inline through the same path as
   ``check_watched_item``, its row carrying ``check_command_id``. That path
   re-reads the open-command gate; a scheduled check that committed after
   pre-flight makes it skip, and the command is rejected ``fetch_open``. There is no
   success fact: the outcome is a level on ``info.watch-status``, and the fetch's
   completion republishes it whatever the outcome
-  (``src.workers.fetch_commands.republish_status``).
+  (``src.workers.fetch_commands.republish_status``). An inactive item is
+  accepted too (#540): a check is one fetch, ``is_active`` the schedule's.
+  Watcher cannot tell an archived item from a paused one, since both arrive
+  inactive; Archiver sends no checks for archived items.
 
-Nobody issues to this stream until F4 (#376); Watcher holds group read on it
-and cannot ``XADD`` there.
+Archiver has issued to this stream since F4 (CannObserv/archiver#370, on since
+2026-11-09); Watcher holds group read on it and cannot ``XADD`` there.
 """
 
 import asyncio
@@ -77,7 +79,6 @@ GROUP_START_ID = "0"
 
 #: Check-now's refusal → the wire's closed ``CheckRejectionReason``.
 REJECTION_REASONS: dict[CheckRefusal, CheckRejectionReason] = {
-    CheckRefusal.PAUSED: "paused",
     CheckRefusal.DOMAIN_SUSPENDED: "domain_suspended",
     CheckRefusal.NO_URL: "no_url",
     CheckRefusal.FETCH_OPEN: "fetch_open",
@@ -178,7 +179,7 @@ async def process_watch_check_message(
     if result.get("refused"):
         # #457, #486: the item's fetch policy cannot be sent, so nothing was
         # fetched. Not a rejection — no token for it, and the item is not
-        # paused or busy — but a failed check, recorded with this command's id,
+        # suspended or busy — but a failed check, recorded with this command's id,
         # which republishes the outcome as any commanded fetch failure does.
         logger.info(
             "watch_check answered by a failed check: the fetch policy cannot be sent",

@@ -131,7 +131,7 @@ class TestCheckRejected:
             info_item_id=str(wi.archiver_info_item_id),
             info_source_id=wi.archiver_info_source_id,
             command_id=command_id,
-            reason="paused",
+            reason="domain_suspended",
             now=NOW,
         )
 
@@ -140,7 +140,7 @@ class TestCheckRejected:
         assert emit.occurred_at == NOW
         assert emit.info_item_id == str(wi.archiver_info_item_id)
         assert emit.info_source_id == wi.archiver_info_source_id
-        assert (emit.command_id, emit.reason) == (command_id, "paused")
+        assert (emit.command_id, emit.reason) == (command_id, "domain_suspended")
         assert row.event_type == "check_rejected"
         assert row.info_item_id == str(wi.archiver_info_item_id)
 

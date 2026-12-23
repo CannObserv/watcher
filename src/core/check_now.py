@@ -4,12 +4,14 @@ A core service, as #372 made ``set_domain_active``. Its caller is the
 ``info.watch-check`` consumer, the only check-now path since the API's
 ``check-now`` route went with ``/api/v1`` (#378).
 
-Each refusal mirrors a short-circuit in ``check_watched_item`` or its issue
-path, so a request that could not do anything is refused up front instead of
-accepted over a silent no-op. In order, first match wins: paused, domain
-suspended, no URL, a fetch command already open. (``archived`` went with the
-column, #380: nothing archives an item since #378.) The consumer words
-each refusal as one of the closed ``CheckRejectionReason`` tokens.
+A request that could not do anything is refused up front instead of accepted
+over a silent no-op. In order, first match wins: domain suspended, no URL, a
+fetch command already open. The consumer words each refusal as one of the
+closed ``CheckRejectionReason`` tokens.
+
+**An inactive item is not refused** (#540, reversing that part of #371). A
+check is one fetch; ``is_active`` describes the schedule, and only
+``schedule_tick`` and ``check_watched_item`` gate on it.
 """
 
 import enum
@@ -25,7 +27,6 @@ from src.core.models.watched_item import WatchedItem
 class CheckRefusal(enum.StrEnum):
     """Why a check cannot run now."""
 
-    PAUSED = "paused"  # is_active=False
     DOMAIN_SUSPENDED = "domain_suspended"
     NO_URL = "no_url"  # effective_url empty: nothing to fetch
     # The issue path's one-command gate (#241): a check is already under way.
@@ -42,8 +43,6 @@ class CheckVerdict(NamedTuple):
 
 async def preflight_check(session: AsyncSession, watched_item: WatchedItem) -> CheckVerdict:
     """The verdict for checking ``watched_item`` now. Reads only; writes nothing."""
-    if not watched_item.is_active:
-        return CheckVerdict(CheckRefusal.PAUSED)
     if watched_item.domain_suspended:
         return CheckVerdict(CheckRefusal.DOMAIN_SUSPENDED)
     if not watched_item.effective_url:

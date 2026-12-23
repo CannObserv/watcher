@@ -107,6 +107,24 @@ class TestAccepted:
         assert await client.xlen(streams.CONTENT_FETCH) == 1
         assert await _rejections(db_session) == []
 
+    async def test_an_inactive_item_is_checked_like_any_other(self, db_session):
+        """#540: a check is one fetch, and ``is_active`` describes the schedule.
+        The item stays off it: the command does not reactivate anything."""
+        wi = await make_watched_item(db_session, is_active=False)
+        client = fakeredis.FakeAsyncRedis()
+        message = _command(wi.archiver_info_item_id)
+
+        outcome = await _process(db_session, message, client)
+
+        assert outcome == "accepted"
+        (row,) = await _fetches(db_session, wi)
+        assert row.check_command_id == message.payload.command_id
+        assert row.forced_full_fetch is True
+        assert await client.xlen(streams.CONTENT_FETCH) == 1
+        assert await _rejections(db_session) == []
+        await db_session.refresh(wi)
+        assert wi.is_active is False
+
     async def test_audits_the_request_with_its_source(self, db_session):
         wi = await make_watched_item(db_session)
         message = _command(wi.archiver_info_item_id)
@@ -184,8 +202,9 @@ class TestRejected:
     @pytest.mark.parametrize(
         ("fields", "reason"),
         [
-            ({"is_active": False}, "paused"),
             ({"domain_suspended": True}, "domain_suspended"),
+            # #540: inactive is no refusal of its own, and lifts no other.
+            ({"is_active": False, "domain_suspended": True}, "domain_suspended"),
         ],
     )
     async def test_each_refusal_becomes_its_token(self, db_session, fields, reason):
@@ -291,6 +310,10 @@ class TestRejectionVocabulary:
 
     def test_every_token_is_in_the_closed_vocabulary(self):
         assert set(REJECTION_REASONS.values()) <= set(get_args(CheckRejectionReason))
+
+    def test_paused_is_never_sent(self):
+        """#540: co-core keeps ``paused`` for frames sent before it."""
+        assert "paused" not in REJECTION_REASONS.values()
 
 
 class TestForeignPayloads:

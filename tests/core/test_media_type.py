@@ -1,6 +1,7 @@
 """Tests for media-type dispatch helpers (#168 slice 2)."""
 
 import co_core.pure.extract as co_extract
+import pytest
 
 from src.core import media_type as watcher_media_type
 from src.core.media_type import (
@@ -11,6 +12,8 @@ from src.core.media_type import (
 )
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 
 class TestDispatchIsCoCores:
@@ -69,6 +72,26 @@ class TestExtensionMediaType:
         assert extension_media_type("https://x.gov/data.json") == "application/json"
         assert extension_media_type("https://x.gov/DATA.JSON?v=2") == "application/json"
 
+    @pytest.mark.parametrize(
+        ("path", "essence"),
+        [
+            ("rules.doc", "application/msword"),
+            ("rules.docx", _DOCX),
+            ("slides.ppt", "application/vnd.ms-powerpoint"),
+            ("slides.pptx", _PPTX),
+            ("bundle.zip", "application/zip"),
+            ("scan.png", "image/png"),
+        ],
+    )
+    def test_no_text_extensions(self, path, essence):
+        # #541: co-core 0.59.0 (cannobserv#914). Processor gives these no text, where an
+        # unknown type goes to its HTML extractor and comes back as garbage.
+        assert extension_media_type(f"https://x.gov/{path}") == essence
+
+    def test_xls_is_left_unresolved(self):
+        # #541: servers send the .xls type for a CSV too, so co-core leaves it out on purpose.
+        assert extension_media_type("https://x.gov/sheet.xls") is None
+
     def test_query_string_ignored(self):
         assert extension_media_type("https://x.gov/a.pdf?v=2") == "application/pdf"
 
@@ -121,6 +144,26 @@ class TestResolveDispatchEssence:
     def test_informative_xml_header_wins_over_feed_extension(self):
         # Tailscale's feed: served as text/xml, so it resolves the same on 0.19.7 and 0.32.0.
         assert resolve_dispatch_essence("text/xml", "https://x.gov/feed.rss") == "text/xml"
+
+    @pytest.mark.parametrize("header", ["application/force-download", "application/x-download"])
+    def test_download_header_falls_back_to_extension(self, header):
+        # #541: a download header says how to save the file, not what it is.
+        assert resolve_dispatch_essence(header, "https://x.gov/a.pdf") == "application/pdf"
+        # Known limit (cannobserv#914): no extension, nothing to resolve from.
+        assert resolve_dispatch_essence(header, "https://x.gov/download?id=5") == header
+
+    def test_ambiguous_or_missing_header_falls_back_to_word_extension(self):
+        for header in ("application/octet-stream", "text/plain", None):
+            assert resolve_dispatch_essence(header, "https://x.gov/rules.docx") == _DOCX, header
+
+    def test_ambiguous_header_on_xls_returns_header_essence(self):
+        assert (
+            resolve_dispatch_essence("application/octet-stream", "https://x.gov/sheet.xls")
+            == "application/octet-stream"
+        )
+
+    def test_informative_header_wins_over_word_extension(self):
+        assert resolve_dispatch_essence("text/html", "https://x.gov/rules.docx") == "text/html"
 
     def test_missing_header_uses_extension(self):
         assert resolve_dispatch_essence(None, "https://x.gov/a.pdf") == "application/pdf"

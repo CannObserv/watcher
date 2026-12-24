@@ -252,6 +252,24 @@ class TestPublishProcessCommand:
         assert command.source_spec == SPEC_A
         assert command.media_type == "application/pdf"
 
+    async def test_word_file_served_as_octet_stream_is_sent_with_the_word_type(self, db_session):
+        # #541 (cannobserv#914): sent as octet-stream, Processor read it as HTML and its
+        # garbage stood in for the file's content.
+        wi, fetch = await _occasion(
+            db_session,
+            primary_url="https://lcb.wa.gov/rules.docx",
+            content_media_type="application/octet-stream",
+        )
+        row = await create_process_command(db_session, fetch, wi, now=NOW)
+        client = fakeredis.FakeAsyncRedis()
+
+        await publish_process_command(client, row, now=NOW)
+
+        (message,) = await _decode_commands(client)
+        assert message.payload.media_type == (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+
     async def test_none_media_type_is_stated_on_the_wire(self, db_session):
         wi, fetch = await _occasion(db_session, primary_url="https://lcb.wa.gov/notices")
         row = await create_process_command(db_session, fetch, wi, now=NOW)

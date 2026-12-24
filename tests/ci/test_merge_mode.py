@@ -68,10 +68,11 @@ def test_the_cadence_starts_its_own_pr_checks() -> None:
     job = workflow["jobs"]["start-checks"]
     assert job["permissions"] == {"actions": "write"}
     assert job["needs"] == "measure"
-    assert job["if"] == "needs.measure.outputs.pushed != ''"
+    assert job["if"] == "${{ !cancelled() && needs.measure.outputs.pushed != '' }}"
     assert [step["uses"] for step in job["steps"] if "uses" in step] == []
     assert set(EXPRESSION.findall(yaml.safe_dump(job, width=10_000))) == {
         "github.token",
+        "!cancelled() && needs.measure.outputs.pushed != ''",
         "needs.measure.outputs.pushed",
     }
 

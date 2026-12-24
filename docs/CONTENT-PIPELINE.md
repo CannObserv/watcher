@@ -133,9 +133,9 @@ OK — and an item broken from its first check baselined on the empty digest and
 never reported again. A false ERROR on a legitimately-emptied source is
 recoverable at a glance; a false "content changed" is silent.
 
-**A Word file has no text (#541).** Word, PowerPoint, zip and image types come
-back `empty`, so the next spec runs; with none left the check fails, where it
-used to baseline on HTML garbage. A spec with a selector or `ignore_selectors`
+**A Word file has no text (#541).** Word, PowerPoint, zip and image types (SVG
+aside) come back `empty`, so the next spec runs; with none left the check fails,
+where it used to baseline on HTML garbage. A spec with a selector or `ignore_selectors`
 is refused on them instead (`extraction_error`), and no later spec runs.
 
 ### The fingerprint's bytes are co-core's (#324)

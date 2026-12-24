@@ -24,6 +24,8 @@ Init after cloning: `git submodule update --init --recursive`
 
 Submodule freshness auto-enforced by the `skills-submodule-update` `SessionStart` hook registered in `.claude/settings.json`. Force-refresh: `git submodule update --remote --merge skills-vendor/gregoryfoster-skills skills-vendor/obra-superpowers`
 
+**A bump moves only the submodule.** The co-pypi set in `scripts/` is installed copies, so after each one run the check in [DEPENDENCIES.md](DEPENDENCIES.md) → *The co-pypi index* (#546).
+
 To add a new external skill repo: follow the `managing-skills` skill.
 
 ## Skill Triggers
@@ -177,8 +179,9 @@ Two wrapper choices shape the gate's run:
 
 **No `.skills/pre-ship-uv-args`, deliberately** (#318). The gate reads extra `uv run`
 arguments from that file ([gregoryfoster/skills#304](https://github.com/gregoryfoster/skills/issues/304))
-for a project whose tests need a non-default group (`--group seed`). Watcher's only
-`[dependency-groups]` entry is `dev`, which uv includes by default, so the file would be empty.
+for a project whose tests need a non-default group (`--group seed`). Watcher's tests
+need only `dev`, which uv includes by default, so the file would be empty: the `co-pypi` group
+is the token wrapper's, and its mint test gets google-auth from `google-cloud-storage`.
 Add one only when a test starts importing from a group uv does not install by default —
 and teach `scripts/pre-ship.sh` to pass the same arguments to its integration run first:
 until it does, the wrapper exits 2 while the file exists (#353).

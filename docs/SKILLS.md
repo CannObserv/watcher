@@ -24,6 +24,8 @@ Init after cloning: `git submodule update --init --recursive`
 
 Submodule freshness auto-enforced by the `skills-submodule-update` `SessionStart` hook registered in `.claude/settings.json`. Force-refresh: `git submodule update --remote --merge skills-vendor/gregoryfoster-skills skills-vendor/obra-superpowers`
 
+**A bump moves only the submodule.** The co-pypi set in `scripts/` is installed copies, so after each one run the check in [DEPENDENCIES.md](DEPENDENCIES.md) → *The co-pypi index* (#546).
+
 To add a new external skill repo: follow the `managing-skills` skill.
 
 ## Skill Triggers

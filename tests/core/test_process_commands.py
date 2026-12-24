@@ -11,6 +11,7 @@ contract:
   essence (cannobserv#486 D1), and ``input_digest`` is the blob fact's bare hex.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import fakeredis
@@ -269,6 +270,18 @@ class TestPublishProcessCommand:
         assert message.payload.media_type == (
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
+
+    async def test_every_frame_states_no_extra_inputs(self, db_session):
+        # #541: on every frame since co-core 0.54.10 (cannobserv#861). Read raw: decoding
+        # fills the default, so a decoded command cannot show what was sent.
+        wi, fetch = await _occasion(db_session)
+        row = await create_process_command(db_session, fetch, wi, now=NOW)
+        client = fakeredis.FakeAsyncRedis()
+
+        await publish_process_command(client, row, now=NOW)
+
+        ((_message_id, fields),) = await client.xrange(streams.CONTENT_PROCESS)
+        assert json.loads(fields[b"payload"])["extra_inputs"] == []
 
     async def test_none_media_type_is_stated_on_the_wire(self, db_session):
         wi, fetch = await _occasion(db_session, primary_url="https://lcb.wa.gov/notices")

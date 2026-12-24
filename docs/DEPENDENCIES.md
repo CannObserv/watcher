@@ -36,7 +36,7 @@ On the host, after the merge, run `bash scripts/co-pypi.sh uv sync --locked`, th
 
 **Deploy order:** Processor first, live on 0.59.0 since 2026-12-24 (CannObserv/processor#245); an older one ignores `extra_inputs` and reads the new types as HTML. **The `bus` extra still caps `redis<8`** (*Dependabot PRs*).
 
-**Every bump is diffed wheel-to-wheel** on every module watcher imports — a floor spanning several MINORs is not covered by any one release's notes. The current pin's diff lives above; on the next bump it moves to that version's history entry. The download goes through the wrapper.
+**Every bump is diffed wheel-to-wheel** over the import closure (`scripts/co_pypi_closure_diff.py --diff --root src --root scripts --root tests`): the modules watcher names miss what those load, and a floor spanning several MINORs is not covered by any one release's notes. The current pin's diff lives above; on the next bump it moves to that version's history entry. The download goes through the wrapper.
 
 `co-core` carries no extra: the `extract` parsers left with local extraction (#350). The content-acquisition pipeline (fetch → extract → fingerprint) is co-core's, run by Replicator and the processor; watcher no longer fetches at all (#241 step 5) — `src/core/fetch.py` is gone; the `watcher/0.1.0` User-Agent now lives in `src/core/fetch_commands.py` beside its only consumer and rides out on every `content.fetch` command's headers to preserve fingerprint byte-continuity, unless the item's announced policy replaces it (#457).
 

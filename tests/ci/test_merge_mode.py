@@ -58,6 +58,8 @@ def test_the_cadence_starts_its_own_pr_checks() -> None:
 
     Its token may approve, dispatch and cancel any run here, so what this pins is
     the isolation: that one permission, no checkout, no action, no secret.
+    Without ``!cancelled()``, a ``measure`` that fails late skips the job and
+    leaves the PR's CI held (#549).
     """
     workflow = yaml.safe_load(CADENCE.read_text())
     assert set(workflow["jobs"]) == {"measure", "start-checks"}
@@ -68,10 +70,11 @@ def test_the_cadence_starts_its_own_pr_checks() -> None:
     job = workflow["jobs"]["start-checks"]
     assert job["permissions"] == {"actions": "write"}
     assert job["needs"] == "measure"
-    assert job["if"] == "needs.measure.outputs.pushed != ''"
+    assert job["if"] == "${{ !cancelled() && needs.measure.outputs.pushed != '' }}"
     assert [step["uses"] for step in job["steps"] if "uses" in step] == []
     assert set(EXPRESSION.findall(yaml.safe_dump(job, width=10_000))) == {
         "github.token",
+        "!cancelled() && needs.measure.outputs.pushed != ''",
         "needs.measure.outputs.pushed",
     }
 

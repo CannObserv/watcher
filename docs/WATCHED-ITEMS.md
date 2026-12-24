@@ -106,7 +106,7 @@ successful GET response header when NULL (never auto-clobbered — refresh-on-ch
 is deferred to drift detection); there is no operator override (#377, #378). Bounded to `CONTENT_MEDIA_TYPE_MAX_LEN` (2048) at the
 column and the detection truncation. The **media-type essence** (lowercased
 `type/subtype`, params stripped, with a URL-extension tiebreaker for
-octet-stream/text-plain/absent headers) is **not stored** — it's a pure function,
+octet-stream/text-plain/download/absent headers) is **not stored** — it's a pure function,
 `media_type.resolve_dispatch_essence(content_media_type, effective_url)`, the single
 source of truth used by **both** the issuer (the `content.process` command
 carries it; the processor picks the extractor, #350). An extractor

@@ -270,11 +270,13 @@ def test_the_script_refuses_an_image_that_names_a_registry() -> None:
 
 
 def test_the_guard_reads_a_hand_edit_as_one() -> None:
-    text = SERVICE.read_text(encoding="utf-8")
+    """On a made-up copy, so a copy declared this repo's own still passes here."""
     mark = _mark(SERVICE.name)
-    assert _as_shipped(text, mark)
-    assert not _as_shipped(text.replace("WAIT=60", "WAIT=90"), mark)
-    assert not _as_shipped(re.sub(rf"(?m)^{mark}-sha256: .*\n", "", text), mark)
+    blank = f"{mark}: version 1\n{mark}-sha256: {'0' * 64}\nWAIT=60\n"
+    shipped = blank.replace("0" * 64, hashlib.sha256(blank.encode()).hexdigest())
+    assert _as_shipped(shipped, mark)
+    assert not _as_shipped(shipped.replace("WAIT=60", "WAIT=90"), mark)
+    assert not _as_shipped(re.sub(rf"(?m)^{mark}-sha256: .*\n", "", shipped), mark)
 
 
 def test_the_sweep_finds_the_database_steps() -> None:

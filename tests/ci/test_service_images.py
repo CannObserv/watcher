@@ -255,12 +255,10 @@ def test_the_guard_accepts_both_registries(image: str) -> None:
 
 
 def test_the_script_never_pulls_from_docker_hub() -> None:
+    """Which registries, and in what order, is the skill's to change."""
     refs, refusal = _refs("postgres:16")
     assert refusal is None
-    assert refs == [
-        "mirror.gcr.io/library/postgres:16",
-        "public.ecr.aws/docker/library/postgres:16",
-    ]
+    assert refs and not [ref for ref in refs if _from_docker_hub(ref)]
 
 
 def test_the_script_refuses_an_image_that_names_a_registry() -> None:

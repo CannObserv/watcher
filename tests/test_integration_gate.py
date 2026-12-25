@@ -8,8 +8,9 @@ outbound network, every integration test but one passed: the mark means
 ``live`` instead — excluded by default and from CI. It went with the blob reader
 (#379); the mark stays registered for the next test that needs a real service.
 
-So: CI runs ``integration`` in its own job against a ``postgres:16`` service,
-with the same setup as the ``test`` job, and fails on a skip as well as a
+So: CI runs ``integration`` in its own job against its own ``postgres:16``,
+which a step starts (#552; ``tests/ci/test_service_images.py``), with the same
+setup as the ``test`` job otherwise, and fails on a skip as well as a
 failure (``scripts/check_no_skips.py``); no CI job selects ``live``. Pure file
 reads — no CI, no database.
 """
@@ -25,6 +26,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
+# The step that starts the job's database (#552).
+POSTGRES_STEP = "postgres"
 
 
 @pytest.fixture(scope="module")
@@ -82,21 +85,28 @@ class TestCiJobs:
         assert url.path == "/watcher_test"
         assert (url.hostname, url.port) == ("127.0.0.1", 1), "must point at nothing"
 
-    def test_an_integration_job_exists_with_a_postgres_16_service(self, jobs: dict) -> None:
+    def test_an_integration_job_exists_with_a_postgres_16_database(self, jobs: dict) -> None:
         job = jobs["integration"]
-        assert job["services"]["postgres"]["image"] == "mirror.gcr.io/library/postgres:16"
         assert job["env"]["TEST_DATABASE_URL"].endswith("/watcher_test")
-        assert job["services"]["postgres"]["env"]["POSTGRES_DB"] == "watcher_test"
+        (start,) = [s for s in job["steps"] if s.get("id") == POSTGRES_STEP]
+        argv = shlex.split(start["run"])
+        assert argv[argv.index("--image") + 1] == "postgres:16"
+        assert "POSTGRES_DB=watcher_test" in argv
 
     def test_the_integration_job_runs_the_integration_mark(self, jobs: dict) -> None:
         _, argv = _pytest_step(jobs["integration"])
         assert _marker_expression(argv) == "integration"
 
     def test_the_integration_job_sets_up_like_the_test_job(self, jobs: dict) -> None:
-        """Same checkout, uv, Python, WIF auth and ``uv sync`` with the index token."""
+        """Same checkout, uv, Python, WIF auth and ``uv sync`` with the index token.
+
+        The one step the test job hasn't is the one that starts its database.
+        """
         test_at, _ = _pytest_step(jobs["test"])
         integration_at, _ = _pytest_step(jobs["integration"])
-        assert jobs["integration"]["steps"][:integration_at] == jobs["test"]["steps"][:test_at]
+        setup = jobs["integration"]["steps"][:integration_at]
+        assert [s.get("id") for s in setup].count(POSTGRES_STEP) == 1
+        assert [s for s in setup if s.get("id") != POSTGRES_STEP] == jobs["test"]["steps"][:test_at]
         assert jobs["integration"]["permissions"] == jobs["test"]["permissions"]
 
     def test_the_integration_job_fails_on_a_skip(self, jobs: dict) -> None:

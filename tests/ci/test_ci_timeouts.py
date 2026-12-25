@@ -1,7 +1,7 @@
 """Pin a ``timeout-minutes`` on every ``.github/workflows/ci.yml`` job (#416).
 
-A job without one runs until GitHub's 6-hour default: a ``services:`` health
-wait or a stuck test holds the runner, and the epic gate's by-job read waits
+A job without one runs until GitHub's 6-hour default: a hung database pull
+or a stuck test holds the runner, and the epic gate's by-job read waits
 on it. The measured maximum over the 2026-11-10..17 runs was 54 s
 (``integration``), so a cap of minutes stops a hang without failing a slow run.
 ``audit.yml`` pins its own in ``tests/ci/test_audit_workflow.py``.

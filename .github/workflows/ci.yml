@@ -201,23 +201,6 @@ jobs:
       contents: read
       id-token: write
       statuses: read # the attest step reads gate/local (#456)
-    services:
-      postgres:
-        # Docker Hub's official image via Google's mirror: GitHub's shared runners
-        # exhaust Docker Hub's anonymous pull limit (tests/ci/test_service_images.py).
-        image: mirror.gcr.io/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: watcher_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-
     env:
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/watcher_test
 
@@ -254,6 +237,19 @@ jobs:
           UV_INDEX_CO_PYPI_USERNAME: oauth2accesstoken
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
         run: uv sync --locked --group dev
+
+      # Postgres from the mirror, else ECR Public, never Docker Hub: `services:`
+      # takes one image, and its registry refusing fails the job before any step
+      # (#552, tests/ci/test_service_images.py). Here, not between attest and
+      # pytest: the attest step is the one just before pytest.
+      - name: start Postgres
+        id: postgres
+        run: >-
+          bash "$GITHUB_WORKSPACE/watcher/scripts/ci_service.sh" --image postgres:16 --name postgres
+          --publish 5432:5432
+          --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres
+          --env POSTGRES_DB=watcher_test
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d watcher_test"
 
       # The test job's attest step, identical (#456; see there).
       - name: attest (gate/local)
@@ -295,6 +291,11 @@ jobs:
               && github.event.pull_request.head.repo.full_name != github.repository)
         run: uv run python scripts/check_no_skips.py integration-junit.xml
 
+      # `services:` printed the server's log when the job ended; a step doesn't.
+      - name: Postgres's log
+        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        run: docker logs postgres
+
   migrations:
     name: migrations
     runs-on: ubuntu-24.04
@@ -303,23 +304,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    services:
-      postgres:
-        # Docker Hub's official image via Google's mirror: GitHub's shared runners
-        # exhaust Docker Hub's anonymous pull limit (tests/ci/test_service_images.py).
-        image: mirror.gcr.io/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: watcher_migration
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-
     env:
       # watcher's alembic env.py reads WATCHER_MIGRATION_DATABASE_URL, else
       # DATABASE_URL (#259) — never TEST_DATABASE_URL. Only the fallback is set
@@ -367,6 +351,16 @@ jobs:
           UV_INDEX_CO_PYPI_PASSWORD: ${{ steps.auth.outputs.access_token }}
         run: uv sync --locked --group dev
 
+      # Postgres as the integration job starts it (see there).
+      - name: start Postgres
+        id: postgres
+        run: >-
+          bash "$GITHUB_WORKSPACE/watcher/scripts/ci_service.sh" --image postgres:16 --name postgres
+          --publish 5432:5432
+          --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres
+          --env POSTGRES_DB=watcher_migration
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d watcher_migration"
+
       # Independent migration-chain smoke-check (#234): apply the full chain
       # end-to-end against an empty Postgres. Catches a broken migration that
       # pytest (create_all-based) would miss — the deploy bootstrap path.
@@ -378,3 +372,8 @@ jobs:
       - name: alembic check
         working-directory: watcher
         run: uv run alembic check
+
+      # `services:` printed the server's log when the job ended; a step doesn't.
+      - name: Postgres's log
+        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        run: docker logs postgres

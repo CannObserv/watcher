@@ -40,7 +40,7 @@ dev = [
     "anyio>=4.16.0,<5",
     # In-memory Redis for the bus producer and consumer tests (#245); mirrors
     # replicator's test harness so both ends of a stream test alike.
-    "fakeredis>=2.41.0,<3",
+    "fakeredis>=2.42.0,<3",
     # Imported directly by tests/test_dependency_extras.py; declared rather than
     # relied on as a transitive of procrastinate (#242).
     "packaging>=26.4,<27",
@@ -51,11 +51,11 @@ dev = [
     # Imported directly by tests/ci/ and others to read the workflow, Dependabot
     # and pre-commit configs (#352); declared, not relied on via pre-commit.
     "pyyaml>=6.0.5,<7",
-    "ruff>=0.17.7,<0.18",
+    "ruff>=0.17.8,<0.18",
 ]
 # scripts/co-pypi.sh runs its minter in this group, --frozen, before any token
 # exists: public PyPI only (#507, the co-pypi set's contract).
-co-pypi = ["google-auth[requests]>=2.63.6,<3"]
+co-pypi = ["google-auth[requests]>=2.63.7,<3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -74,8 +74,9 @@ and Watcher cannot tell them apart: Archiver sends no checks for those.
 
 There is no success fact. Archiver reads the check's outcome on
 `info.watch-status`: `last_full_fetch_at` passing the command's `requested_at`,
-plus `health` and `health_reason`. `last_attempt_at` is not the reading,
-because a scheduled 304 can move it.
+plus `health` and `health_reason`. `last_attempt_at` alone is not the reading,
+because a scheduled 304 can move it; with `health` `error` it is, since a
+failed fetch never moves `last_full_fetch_at` (CannObserv/archiver#730).
 
 That stream publishes only on transitions and its periodic tick. So **a
 commanded check's completion republishes it, whatever the outcome**, a 304

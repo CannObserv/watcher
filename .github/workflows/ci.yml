@@ -292,8 +292,9 @@ jobs:
         run: uv run python scripts/check_no_skips.py integration-junit.xml
 
       # `services:` printed the server's log when the job ended; a step doesn't.
+      # Not failure(): it's false in a job cancelled by timeout-minutes (#563).
       - name: Postgres's log
-        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        if: ${{ !success() && steps.postgres.outcome == 'success' }}
         run: docker logs postgres
 
   migrations:
@@ -374,6 +375,7 @@ jobs:
         run: uv run alembic check
 
       # `services:` printed the server's log when the job ended; a step doesn't.
+      # Not failure(): it's false in a job cancelled by timeout-minutes (#563).
       - name: Postgres's log
-        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        if: ${{ !success() && steps.postgres.outcome == 'success' }}
         run: docker logs postgres

@@ -65,7 +65,7 @@ HUB_ADVICE = (
 # The jobs that need a database, and the variable that points them at it.
 DATABASE_JOBS = {"integration": "TEST_DATABASE_URL", "migrations": "DATABASE_URL"}
 POSTGRES_STEP = "postgres"
-LOG_STEP_IF = "${{ failure() && steps.postgres.outcome == 'success' }}"
+LOG_STEP_IF = "${{ !success() && steps.postgres.outcome == 'success' }}"
 
 
 def _workflows() -> list[tuple[str, dict]]:
@@ -328,8 +328,9 @@ def test_the_database_starts_after_the_sync_and_before_any_use(name: str) -> Non
 
 
 @pytest.mark.parametrize("name", sorted(DATABASE_JOBS))
-def test_a_failed_job_prints_the_servers_log(name: str) -> None:
-    """``services:`` printed it when the job ended; a step doesn't."""
+def test_a_failed_or_timed_out_job_prints_the_servers_log(name: str) -> None:
+    """``services:`` printed it when the job ended; a step doesn't. Not
+    ``failure()``: that is false in a job cancelled by ``timeout-minutes`` (#563)."""
     last = _ci_jobs()[name]["steps"][-1]
     assert last["if"] == LOG_STEP_IF
     assert last["run"].strip() == "docker logs postgres"

@@ -65,7 +65,7 @@ HUB_ADVICE = (
 # The jobs that need a database, and the variable that points them at it.
 DATABASE_JOBS = {"integration": "TEST_DATABASE_URL", "migrations": "DATABASE_URL"}
 POSTGRES_STEP = "postgres"
-LOG_STEP_IF = "${{ failure() && steps.postgres.outcome == 'success' }}"
+LOG_STEP_IF = "${{ !success() && steps.postgres.outcome == 'success' }}"
 
 
 def _workflows() -> list[tuple[str, dict]]:
@@ -328,8 +328,26 @@ def test_the_database_starts_after_the_sync_and_before_any_use(name: str) -> Non
 
 
 @pytest.mark.parametrize("name", sorted(DATABASE_JOBS))
-def test_a_failed_job_prints_the_servers_log(name: str) -> None:
-    """``services:`` printed it when the job ended; a step doesn't."""
+def test_the_servers_log_names_a_lock_a_test_waits_on(name: str) -> None:
+    """Postgres 16 leaves ``log_lock_waits`` off, and then the log says nothing of
+    the lock a timed-out test was stuck on (gregoryfoster/skills#919). Set before
+    anything connects. Without ``ON_ERROR_STOP``, ``psql`` exits 0 on a failed ``-c``."""
+    job = _ci_jobs()[name]
+    at, _ = _postgres_step(job)
+    step = job["steps"][at + 1]
+    assert "if" not in step
+    assert shlex.split(step["run"]) == [
+        *("docker", "exec", "postgres"),
+        *("psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"),
+        *("-c", "ALTER SYSTEM SET log_lock_waits = on"),
+        *("-c", "SELECT pg_reload_conf()"),
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(DATABASE_JOBS))
+def test_a_failed_or_timed_out_job_prints_the_servers_log(name: str) -> None:
+    """``services:`` printed it when the job ended; a step doesn't. Not
+    ``failure()``: that is false in a job cancelled by ``timeout-minutes`` (#563)."""
     last = _ci_jobs()[name]["steps"][-1]
     assert last["if"] == LOG_STEP_IF
     assert last["run"].strip() == "docker logs postgres"

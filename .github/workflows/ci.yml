@@ -251,6 +251,13 @@ jobs:
           --env POSTGRES_DB=watcher_test
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d watcher_test"
 
+      # Off by default, and then the log printed at the end has no line for a test
+      # stuck on a lock. On, a wait over 1 s logs its holder's PID (skills#919, #563).
+      - name: log lock waits
+        run: >-
+          docker exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1
+          -c "ALTER SYSTEM SET log_lock_waits = on" -c "SELECT pg_reload_conf()"
+
       # The test job's attest step, identical (#456; see there).
       - name: attest (gate/local)
         id: attest
@@ -292,8 +299,9 @@ jobs:
         run: uv run python scripts/check_no_skips.py integration-junit.xml
 
       # `services:` printed the server's log when the job ended; a step doesn't.
+      # Not failure(): it's false in a job cancelled by timeout-minutes (#563).
       - name: Postgres's log
-        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        if: ${{ !success() && steps.postgres.outcome == 'success' }}
         run: docker logs postgres
 
   migrations:
@@ -361,6 +369,12 @@ jobs:
           --env POSTGRES_DB=watcher_migration
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d watcher_migration"
 
+      # As the integration job does (see there).
+      - name: log lock waits
+        run: >-
+          docker exec postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1
+          -c "ALTER SYSTEM SET log_lock_waits = on" -c "SELECT pg_reload_conf()"
+
       # Independent migration-chain smoke-check (#234): apply the full chain
       # end-to-end against an empty Postgres. Catches a broken migration that
       # pytest (create_all-based) would miss — the deploy bootstrap path.
@@ -374,6 +388,7 @@ jobs:
         run: uv run alembic check
 
       # `services:` printed the server's log when the job ended; a step doesn't.
+      # Not failure(): it's false in a job cancelled by timeout-minutes (#563).
       - name: Postgres's log
-        if: ${{ failure() && steps.postgres.outcome == 'success' }}
+        if: ${{ !success() && steps.postgres.outcome == 'success' }}
         run: docker logs postgres

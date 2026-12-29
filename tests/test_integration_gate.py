@@ -28,6 +28,7 @@ CI_YML = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 # The step that starts the job's database (#552).
 POSTGRES_STEP = "postgres"
+LOCK_LOG_STEP = "log lock waits"
 
 
 @pytest.fixture(scope="module")
@@ -100,13 +101,17 @@ class TestCiJobs:
     def test_the_integration_job_sets_up_like_the_test_job(self, jobs: dict) -> None:
         """Same checkout, uv, Python, WIF auth and ``uv sync`` with the index token.
 
-        The one step the test job hasn't is the one that starts its database.
+        The two steps the test job hasn't start its database and have it log
+        lock waits (#563).
         """
         test_at, _ = _pytest_step(jobs["test"])
         integration_at, _ = _pytest_step(jobs["integration"])
         setup = jobs["integration"]["steps"][:integration_at]
-        assert [s.get("id") for s in setup].count(POSTGRES_STEP) == 1
-        assert [s for s in setup if s.get("id") != POSTGRES_STEP] == jobs["test"]["steps"][:test_at]
+        database = [
+            s for s in setup if s.get("id") == POSTGRES_STEP or s.get("name") == LOCK_LOG_STEP
+        ]
+        assert [s["name"] for s in database] == ["start Postgres", LOCK_LOG_STEP]
+        assert [s for s in setup if s not in database] == jobs["test"]["steps"][:test_at]
         assert jobs["integration"]["permissions"] == jobs["test"]["permissions"]
 
     def test_the_integration_job_fails_on_a_skip(self, jobs: dict) -> None:

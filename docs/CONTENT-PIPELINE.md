@@ -188,7 +188,7 @@ nothing trims) and one warning per pass says `processor has not reached held pro
 way: a refused failure fact leaves one command with no reply, and a quiet
 period has no other fact to go on. A settled row whose apply never ran is
 re-deferred once per window, touching `updated_at` — never `fact_at`, the
-processor's own answer time.
+processor's own answer time. A comparison ([#569](EXTRACTOR-UPGRADES.md)) follows none of this.
 
 ### Processor-decided extraction (#326)
 
@@ -225,13 +225,18 @@ already closed decides nothing.
   `info.watch-events` (#369, [WATCH-EVENTS.md](WATCH-EVENTS.md)).
 
 **Option A** (D6, `extraction_change`) runs on every change.
-Bound spec moved → notify with a `NOTE:` line (`extraction_changed = "spec"`).
+Bound spec moved → notify, labelled (`extraction_changed = "spec"`).
 Only the extractor moved — against **`WatchedItem.processor_version`**, read
-before the outcome refreshes it → the revision is written and announced,
-nobody is notified, `check.rebaselined` is audited. An equal digest refreshes
-the item's version only. NULL triggers neither; the column is **not
-backfilled** (a revision's version trails the installed one and would swallow
-the next real change). Residual: a re-baseline counts in `changes_today`.
+before the outcome refreshes it → the page and the extractor are both suspects,
+and a comparison decides (below). An equal digest refreshes the item's version
+only. NULL triggers neither; the column is **not backfilled** (a revision's
+version trails the installed one and would put the next real change in question).
+
+### A text that moves on a Processor upgrade (#569)
+
+Split out to [EXTRACTOR-UPGRADES.md](EXTRACTOR-UPGRADES.md) — the verdicts, the
+comparison command that re-extracts the previous bytes, and what it still gets
+wrong.
 
 ### Reporting revisions on `content.revisions` (#253, #293)
 

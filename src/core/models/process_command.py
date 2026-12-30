@@ -18,6 +18,11 @@ lost ack makes the processor publish the same outcome again under a fresh
 a give-up after three escaping exceptions may follow a success it could not
 ack. The consumer settles the row on the first terminal fact and logs the rest.
 
+**A comparison is not an occasion's own command** (#569). When a text moves
+under a new Processor version, the *previous* check's bytes are re-extracted to
+learn which of the two moved it. ``compares_command_id`` names the settled
+command whose answer that decides, and is NULL on every other row.
+
 ``input_digest`` is Replicator's **raw-bytes** identity (bare hex), copied from
 the blob fact; ``output_digest`` is the derived text's (``sha256:<hex>``), the
 spelling of ``ChangeRevision.content_fingerprint`` it is compared against.
@@ -106,6 +111,10 @@ class ProcessCommand(Base, TimestampMixin):
         ForeignKey("watched_items.id", ondelete="CASCADE"),
         nullable=False,
     )
+
+    # Set on a comparison (#569) only: the command whose answer it decides. No
+    # FK: both rows name one fetch row, so they are deleted together.
+    compares_command_id: Mapped[str | None] = mapped_column(String(26), nullable=True, default=None)
 
     # --- the command, snapshotted so the sweep can republish from the row ---
     info_source_id: Mapped[str] = mapped_column(String(26), nullable=False)

@@ -24,8 +24,10 @@ from src.core.watch_events import enqueue_change_detected
 from src.workers.pipeline import (
     BlobProvenance,
     ExtractionOutcome,
+    UpgradeVerdict,
     WatchedItemResult,
     apply_extraction_outcome,
+    upgrade_in_question,
 )
 from tests.conftest import make_watched_item
 
@@ -665,7 +667,8 @@ async def _stored(db_session, wi, text: bytes) -> str:
 
 @pytest.mark.integration
 class TestOptionA:
-    """D6: a fingerprint move the extractor caused is not a content change (#326).
+    """D6: a fingerprint move the extractor caused is not a content change (#326)
+    — and since #569, only a comparison's verdict can say it was the cause.
 
     The outcome is applied as the processor reports it (``apply_extraction_
     outcome``), so these tests hand it the identity fields directly. Spec
@@ -705,13 +708,16 @@ class TestOptionA:
         wi = await self._baselined(db_session)
         assert wi.processor_version == "0.19.7+1"
 
+    @pytest.mark.parametrize("verdict", [UpgradeVerdict.SAME_BYTES, UpgradeVerdict.EXTRACTOR_ONLY])
     @patch("src.workers.pipeline.enqueue_change_detected", wraps=enqueue_change_detected)
-    async def test_a_processor_change_alone_re_baselines_silently(self, dispatch, db_session):
+    async def test_a_move_the_extractor_caused_re_baselines_silently(
+        self, dispatch, db_session, verdict
+    ):
         wi = await self._baselined(db_session)
         before = wi.last_changed_at
 
         result = await apply_extraction_outcome(
-            db_session, wi, _outcome(NEXT_FP, version="0.20.0+1"), blob=_BLOB
+            db_session, wi, _outcome(NEXT_FP, version="0.20.0+1"), blob=_BLOB, upgrade=verdict
         )
         await db_session.flush()
 
@@ -728,6 +734,62 @@ class TestOptionA:
         assert event.payload["previous_processor_version"] == "0.19.7+1"
         assert event.payload["processor_version"] == "0.20.0+1"
         assert event.payload["change_revision_id"] == str(rebaseline.id)
+        assert event.payload["verdict"] == verdict.value
+        assert result.upgrade_verdict is verdict
+
+    @pytest.mark.parametrize(
+        "verdict",
+        [
+            None,
+            UpgradeVerdict.PAGE_CHANGED,
+            UpgradeVerdict.BOTH_CHANGED,
+            UpgradeVerdict.NO_PREVIOUS_RUN,
+            UpgradeVerdict.PREVIOUS_BLOB_EXPIRED,
+            UpgradeVerdict.COMPARISON_FAILED,
+        ],
+    )
+    @patch("src.workers.pipeline.enqueue_change_detected", wraps=enqueue_change_detected)
+    async def test_any_other_move_on_an_upgrade_notifies_unlabelled(
+        self, dispatch, db_session, verdict
+    ):
+        """#569: a real change that lands on an upgrade is a change, and one
+        nobody could compare is treated as one — a missed change is the defect."""
+        wi = await self._baselined(db_session)
+
+        result = await apply_extraction_outcome(
+            db_session, wi, _outcome(NEXT_FP, version="0.20.0+1"), blob=_BLOB, upgrade=verdict
+        )
+        await db_session.flush()
+
+        assert result.changed is True
+        assert result.rebaselined is False
+        assert result.upgrade_verdict is verdict
+        dispatch.assert_called_once()
+        assert dispatch.call_args.kwargs["extraction_changed"] is None
+        assert wi.last_changed_at is not None
+        assert wi.processor_version == "0.20.0+1"
+        assert await self._rebaselined_audits(db_session, wi) == []
+
+    async def test_the_question_is_open_only_for_a_move_under_a_new_extractor(self, db_session):
+        """Asked before anything is written, so it must leave the item as it was."""
+        wi = await self._baselined(db_session)
+
+        moved = await upgrade_in_question(db_session, wi, _outcome(NEXT_FP, version="0.20.0+1"))
+
+        assert moved is not None and moved.content_fingerprint == BASE_FP
+        assert wi.processor_version == VERSION
+        for settled in (
+            _outcome(NEXT_FP),  # an ordinary change
+            _outcome(BASE_FP, version="0.20.0+1"),  # the text did not move
+            _outcome(NEXT_FP, spec=self.OTHER_SPEC_FP, version="0.20.0+1"),  # the spec wins
+            _outcome(NEXT_FP, version=None),  # unknown triggers nothing
+        ):
+            assert await upgrade_in_question(db_session, wi, settled) is None
+
+    async def test_a_first_run_asks_nothing(self, db_session):
+        wi = await make_watched_item(db_session, source_specs=[_SPEC_FULL_PAGE])
+        wi.processor_version = VERSION
+        assert await upgrade_in_question(db_session, wi, _outcome(version="0.20.0+1")) is None
 
     @patch("src.workers.pipeline.enqueue_change_detected", wraps=enqueue_change_detected)
     async def test_a_re_baseline_is_still_announced_to_archiver(self, _dispatch, db_session):
@@ -735,7 +797,11 @@ class TestOptionA:
         # only the notification is withheld.
         wi = await self._baselined(db_session)
         await apply_extraction_outcome(
-            db_session, wi, _outcome(NEXT_FP, version="0.20.0+1"), blob=_BLOB
+            db_session,
+            wi,
+            _outcome(NEXT_FP, version="0.20.0+1"),
+            blob=_BLOB,
+            upgrade=UpgradeVerdict.EXTRACTOR_ONLY,
         )
         await db_session.flush()
         _baseline, rebaseline = await self._revisions(db_session, wi)
@@ -876,7 +942,11 @@ class TestChangeFact:
         wi = await self._baselined(db_session)
 
         result = await apply_extraction_outcome(
-            db_session, wi, self._changed(version="0.20.0+1"), blob=_BLOB
+            db_session,
+            wi,
+            self._changed(version="0.20.0+1"),
+            blob=_BLOB,
+            upgrade=UpgradeVerdict.EXTRACTOR_ONLY,
         )
 
         assert result.rebaselined is True

@@ -32,6 +32,7 @@ from src.core.process_commands import (
     PROCESSOR,
     UnsendableProcessCommand,
     chain_process_command,
+    create_comparison_command,
     create_process_command,
     process_command_hard_limit_seconds,
     process_command_timeout_seconds,
@@ -227,6 +228,37 @@ class TestSuccessors:
         assert again.spec_index == first.spec_index
         assert again.source_spec == first.source_spec
         assert again.reissue_count == 1
+
+    async def test_a_comparison_sends_the_previous_input_under_the_current_spec(self, db_session):
+        """#569: on the wire, the previous check's bytes as dispatched then and
+        the spec that bound now; in the table, the waiting check's occasion."""
+        wi, fetch = await _occasion(db_session)
+        previous = await create_process_command(db_session, fetch, wi, now=NOW)
+        previous.input_digest = "62" * 32
+        previous.input_uri = f"gs://co-gcs-blobs/blobs/{'62' * 32}.bin"
+        previous.media_type = "application/pdf"
+        later = NOW + timedelta(days=1)
+        row = await create_process_command(db_session, fetch, wi, now=later)
+        row.spec_index, row.source_spec, row.reissue_count = 1, SPEC_B, 2
+
+        comparison = await create_comparison_command(db_session, row, previous, now=later)
+
+        assert comparison.compares_command_id == row.command_id
+        assert row.compares_command_id is None and previous.compares_command_id is None
+        assert comparison.fetch_command_id == row.fetch_command_id
+        assert comparison.reissue_count == 0
+        client = fakeredis.FakeAsyncRedis()
+        await publish_process_command(client, comparison, now=later)
+        (message,) = await _decode_commands(client)
+        command = message.payload
+        assert command.command_id == comparison.command_id
+        assert command.command_id not in (row.command_id, previous.command_id)
+        assert (command.input_uri, command.input_digest) == (
+            previous.input_uri,
+            previous.input_digest,
+        )
+        assert command.media_type == "application/pdf"
+        assert command.source_spec == SPEC_B
 
 
 @_integration

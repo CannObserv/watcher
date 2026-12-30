@@ -13,7 +13,7 @@ before then, so a check superseded meanwhile loses no change: the newer one
 compares against the same previous text.
 
 **Silence has to be proved.** No stored run, an expired blob, or a comparison
-that failed or was never answered all notify.
+that failed, was never answered or was answered by another version all notify.
 """
 
 from datetime import datetime
@@ -132,6 +132,18 @@ async def comparison_verdict(
                 "status": comparison.status,
                 "failure_reason": comparison.failure_reason,
                 "failure_detail": comparison.failure_detail,
+            },
+        )
+        return UpgradeVerdict.COMPARISON_FAILED
+    if comparison.processor_version != outcome.processor_version:
+        # Deployed or rolled back while the comparison waited: the bytes and the
+        # extractor both differ again, so even the new text proves nothing.
+        logger.warning(
+            "comparison was answered by another processor version — notifying without one",
+            extra={
+                "command_id": comparison.command_id,
+                "processor_version": outcome.processor_version,
+                "comparison_processor_version": comparison.processor_version,
             },
         )
         return UpgradeVerdict.COMPARISON_FAILED

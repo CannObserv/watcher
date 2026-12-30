@@ -442,6 +442,13 @@ async def _decisive(
 
 OLD_VERSION = "0.19.7+1"
 NEW_VERSION = "0.20.0+1"
+
+
+def _answer(**over):
+    """A comparison's answer, from the version that asked for it (#569)."""
+    return _completed(**{"processor_version": NEW_VERSION, **over})
+
+
 PREVIOUS_RAW = "62" * 32
 THIRD_DIGEST = "sha256:" + "cd" * 32
 
@@ -1624,9 +1631,9 @@ class TestExtractorUpgrade:
     @pytest.mark.parametrize(
         ("answer", "verdict"),
         [
-            pytest.param(_completed(output_digest=DIGEST), "page_changed", id="previous-text"),
-            pytest.param(_completed(output_digest=THIRD_DIGEST), "both_changed", id="neither"),
-            pytest.param(_empty(), "both_changed", id="no-text"),
+            pytest.param(_answer(output_digest=DIGEST), "page_changed", id="previous-text"),
+            pytest.param(_answer(output_digest=THIRD_DIGEST), "both_changed", id="neither"),
+            pytest.param(_empty(processor_version=NEW_VERSION), "both_changed", id="no-text"),
             pytest.param(_failed("input_unreadable"), "comparison_failed", id="blob-gone"),
             pytest.param(_failed("extraction_error"), "comparison_failed", id="refused"),
             pytest.param(_failed("dead_lettered"), "comparison_failed", id="dead-lettered"),
@@ -1673,15 +1680,35 @@ class TestExtractorUpgrade:
 
     async def test_the_new_text_from_the_previous_bytes_re_baselines(self, db_session, monkeypatch):
         row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
-        await self._settle(
-            db_session, asked, **_completed(output_digest=OTHER_DIGEST, processor_version="x")
-        )
+        await self._settle(db_session, asked, **_answer(output_digest=OTHER_DIGEST))
 
         result = await apply_process_fact(asked.command_id, bus_client=client)
 
         assert result["rebaselined"] is True
         await self._silent(db_session, item, change, "extractor_only")
         assert (await self._fetch(db_session, row)).status == FetchCommandStatus.SUCCEEDED
+
+    @pytest.mark.parametrize("digest", [OTHER_DIGEST, DIGEST], ids=["new-text", "previous-text"])
+    async def test_an_answer_from_another_version_proves_nothing(
+        self, db_session, monkeypatch, caplog, digest
+    ):
+        """CR 6: a second deploy, or a rollback, while the comparison waited.
+        Two things differ again, so even the new text cannot buy silence."""
+        *_, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(
+            db_session, asked, **_answer(output_digest=digest, processor_version="0.21.0+1")
+        )
+
+        with caplog.at_level(logging.WARNING):
+            await apply_process_fact(asked.command_id, bus_client=client)
+
+        await self._notified(db_session, item, change, "comparison_failed")
+        (line,) = [r for r in caplog.records if "another processor version" in r.getMessage()]
+        assert line.command_id == asked.command_id
+        assert (line.processor_version, line.comparison_processor_version) == (
+            NEW_VERSION,
+            "0.21.0+1",
+        )
 
     async def _decided_at_once(self, db_session, monkeypatch, **over):
         row, item, _run = await _upgraded(db_session, **over)
@@ -1763,7 +1790,7 @@ class TestExtractorUpgrade:
         )
         newer.status = FetchCommandStatus.SUCCEEDED
         newer.applied_at = datetime.now(UTC)
-        await self._settle(db_session, asked, **_completed(output_digest=DIGEST))
+        await self._settle(db_session, asked, **_answer(output_digest=DIGEST))
 
         result = await apply_process_fact(asked.command_id, bus_client=client)
 
@@ -1848,7 +1875,7 @@ class TestExtractorUpgrade:
         second compares against the first's own bytes, though the comparison
         produced the same text from older ones."""
         _row, item, _run, asked, _change, client = await self._asked(db_session, monkeypatch)
-        await self._settle(db_session, asked, **_completed(output_digest=OTHER_DIGEST))
+        await self._settle(db_session, asked, **_answer(output_digest=OTHER_DIGEST))
         await apply_process_fact(asked.command_id, bus_client=client)
 
         now = datetime.now(UTC)

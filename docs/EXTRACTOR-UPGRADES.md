@@ -15,7 +15,7 @@ check's bytes** go through the new Processor (`src/workers/extractor_upgrade.py`
 | `both_changed` | They give neither text, or none | notify |
 | `no_previous_run` | No stored run of the previous text | notify |
 | `previous_blob_expired` | Its `blob_expires_at` has passed (NULL is tried) | notify |
-| `comparison_failed` | Any terminal failure, or no answer in time | notify |
+| `comparison_failed` | Any terminal failure, no answer in time, or one from another Processor version | notify |
 
 - **Silent** is the old re-baseline: the revision is written and announced,
   nobody is notified, `last_changed_at` stays, `check.rebaselined` is audited.

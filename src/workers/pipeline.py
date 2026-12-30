@@ -167,7 +167,7 @@ class UpgradeVerdict(enum.StrEnum):
     BOTH_CHANGED = "both_changed"  # they give neither, or no text
     NO_PREVIOUS_RUN = "no_previous_run"  # no stored run of the previous text
     PREVIOUS_BLOB_EXPIRED = "previous_blob_expired"  # its bytes are gone
-    COMPARISON_FAILED = "comparison_failed"  # refused, failed or never answered
+    COMPARISON_FAILED = "comparison_failed"  # failed, unanswered, or by another version
 
 
 # The two that prove the page did not change. Every other move is notified: a

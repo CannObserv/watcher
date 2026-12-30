@@ -447,7 +447,14 @@ THIRD_DIGEST = "sha256:" + "cd" * 32
 
 
 async def _previous_check(
-    db_session, item, *, raw_digest=PREVIOUS_RAW, output_digest=DIGEST, age_days=1, **fetch_over
+    db_session,
+    item,
+    *,
+    raw_digest=PREVIOUS_RAW,
+    output_digest=DIGEST,
+    age_days=1,
+    input_digest=None,
+    **fetch_over,
 ) -> ProcessCommand:
     """An applied check of ``item`` whose text was ``output_digest``."""
     issued_at = datetime.now(UTC) - timedelta(days=age_days)
@@ -462,6 +469,7 @@ async def _previous_check(
     await db_session.flush()
     run = await create_process_command(db_session, fetch, item, now=issued_at)
     run.published_at = run.applied_at = issued_at
+    run.input_digest = input_digest or raw_digest
     for key, value in _completed(output_digest=output_digest, fact_at=issued_at).items():
         setattr(run, key, value)
     await db_session.flush()
@@ -1701,6 +1709,14 @@ class TestExtractorUpgrade:
             db_session, monkeypatch, previous_over={"blob_expires_at": expired}
         )
         await self._notified(db_session, item, change, "previous_blob_expired")
+
+    async def test_an_unsendable_comparison_notifies(self, db_session, monkeypatch):
+        """CR 5: a stored input a stricter co-core refuses. Raising here would
+        retry the apply for ever instead of closing the check."""
+        item, change = await self._decided_at_once(
+            db_session, monkeypatch, previous_over={"input_digest": "sha256:" + PREVIOUS_RAW}
+        )
+        await self._notified(db_session, item, change, "comparison_failed")
 
     async def test_an_unknown_horizon_is_tried(self, db_session, monkeypatch):
         """NULL is unknown, not expired: the processor says if the blob is gone."""

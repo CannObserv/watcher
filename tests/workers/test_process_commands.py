@@ -1767,6 +1767,30 @@ class TestExtractorUpgrade:
         assert await client.xlen("content.process") == 1
         await self._notified(db_session, item, change, "comparison_failed")
 
+    async def test_one_comparison_that_cannot_close_does_not_stop_the_pass(
+        self, db_session, monkeypatch, caplog
+    ):
+        """CR 1: its close raises on every pass, so aborting there would leave
+        every other item's stalled commands unreaped for as long as it lasts."""
+        *_, stuck, _change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(db_session, stuck, issued_at=datetime.now(UTC) - timedelta(hours=2))
+        monkeypatch.setenv(PROCESS_COMMAND_HARD_LIMIT_ENV, "7200")
+        other = await _command(db_session, issued_at=datetime.now(UTC) - timedelta(hours=3))
+        await db_session.commit()
+        monkeypatch.setattr(pc_mod, "_decide", AsyncMock(side_effect=RuntimeError("boom")))
+
+        with caplog.at_level(logging.ERROR):
+            result = await reap_process_commands(session=db_session, bus_client=client)
+
+        assert result["comparisons_expired"] == 0
+        assert result["hard_limited"] == 1
+        await db_session.refresh(stuck)
+        await db_session.refresh(other)
+        assert stuck.status == ProcessCommandStatus.IN_FLIGHT  # the next pass retries it
+        assert other.status == ProcessCommandStatus.EXPIRED
+        (line,) = [r for r in caplog.records if "could not close" in r.getMessage()]
+        assert line.command_id == stuck.command_id
+
     async def test_a_fresh_comparison_is_left_alone(self, db_session, monkeypatch):
         *_, asked, change, client = await self._asked(db_session, monkeypatch)
 

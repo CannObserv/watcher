@@ -525,13 +525,25 @@ async def reap_process_commands(
                 "comparison never answered — closing its check without one",
                 extra={"command_id": row.command_id, "issued_at": format_utc_iso(row.issued_at)},
             )
-            row.status = ProcessCommandStatus.EXPIRED
-            row.applied_at = now
-            fetch = await db.get(FetchCommand, row.fetch_command_id)
-            if fetch is not None and fetch.status == FetchCommandStatus.PROCESSING:
-                await _decide(db, row, fetch, now=now, bus_client=bus_client)
-            else:
-                await db.commit()
+            command_id = row.command_id  # a rollback expires the row
+            try:
+                row.status = ProcessCommandStatus.EXPIRED
+                row.applied_at = now
+                fetch = await db.get(FetchCommand, row.fetch_command_id)
+                if fetch is not None and fetch.status == FetchCommandStatus.PROCESSING:
+                    await _decide(db, row, fetch, now=now, bus_client=bus_client)
+                else:
+                    await db.commit()
+            except Exception:
+                # This applies a whole outcome, so it can fail on its item's own
+                # state, every pass: contained, or no other item is reaped.
+                await db.rollback()
+                logger.error(
+                    "could not close an unanswered comparison's check; will retry next pass",
+                    extra={"command_id": command_id},
+                    exc_info=True,
+                )
+                continue
             comparisons_expired += 1
 
         latest_fact = (await db.execute(select(func.max(ProcessCommand.fact_at)))).scalar()

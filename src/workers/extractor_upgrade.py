@@ -125,6 +125,15 @@ async def comparison_verdict(
     if previous is None:
         return None
     if comparison.status != ProcessCommandStatus.COMPLETED:
+        logger.warning(
+            "comparison gave no verdict — notifying without one",
+            extra={
+                "command_id": comparison.command_id,
+                "status": comparison.status,
+                "failure_reason": comparison.failure_reason,
+                "failure_detail": comparison.failure_detail,
+            },
+        )
         return UpgradeVerdict.COMPARISON_FAILED
     if comparison.empty:
         return UpgradeVerdict.BOTH_CHANGED

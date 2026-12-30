@@ -1651,6 +1651,18 @@ class TestExtractorUpgrade:
         ).scalar_one()
         assert sync.blob_fingerprint == RAW_DIGEST
 
+    async def test_a_failed_comparison_says_why(self, db_session, monkeypatch, caplog):
+        """CR 4: one verdict covers every failure, so the journal names it."""
+        *_, asked, _change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(db_session, asked, **_failed("input_unreadable", "404"))
+
+        with caplog.at_level(logging.WARNING):
+            await apply_process_fact(asked.command_id, bus_client=client)
+
+        (line,) = [r for r in caplog.records if "gave no verdict" in r.getMessage()]
+        assert (line.command_id, line.status) == (asked.command_id, "failed")
+        assert (line.failure_reason, line.failure_detail) == ("input_unreadable", "404")
+
     async def test_the_new_text_from_the_previous_bytes_re_baselines(self, db_session, monkeypatch):
         row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
         await self._settle(

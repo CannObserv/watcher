@@ -170,8 +170,8 @@ class UpgradeVerdict(enum.StrEnum):
     COMPARISON_FAILED = "comparison_failed"  # failed, unanswered, or by another version
 
 
-# The two that prove the page did not change. Every other move is notified: a
-# missed change is the defect, an extra notice is not (#569).
+# The two that prove this extractor sees no change in the page. Every other move
+# is notified: a missed change is the defect, an extra notice is not (#569).
 SILENT_VERDICTS = frozenset({UpgradeVerdict.SAME_BYTES, UpgradeVerdict.EXTRACTOR_ONLY})
 
 

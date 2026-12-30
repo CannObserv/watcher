@@ -176,6 +176,7 @@ A skill is symlinked, unforked, into both `skills/` and `.claude/skills/` (#413)
 - [docs/BUS-CONNECTION-POLICY.md](docs/BUS-CONNECTION-POLICY.md) — #287 timeouts, retries, redaction, startup PING; #288 the `noeviction` cap
 - [docs/COMMANDS.md](docs/COMMANDS.md) — every runnable command, the test database, CI
 - [docs/CONTENT-PIPELINE.md](docs/CONTENT-PIPELINE.md) — fetch → extract → fingerprint, the `fetch_commands` outbox
+- [docs/EXTRACTOR-UPGRADES.md](docs/EXTRACTOR-UPGRADES.md) — #569: a text that moves on a Processor upgrade, verdicts, the comparison command
 - [docs/CONTENT-REVISIONS.md](docs/CONTENT-REVISIONS.md) — the revisions producer: outbox, drain, #293 renewal
 - [docs/WATCH-EVENTS.md](docs/WATCH-EVENTS.md) — #369 edge facts: outbox, ordered drain, broker#93 gate
 - [docs/WATCH-CHECK.md](docs/WATCH-CHECK.md) — #371 `info.watch-check`: shared pre-flight, rejections, DLQ, the completion republish

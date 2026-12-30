@@ -265,8 +265,8 @@ check's bytes** go through the new Processor (`src/workers/extractor_upgrade.py`
   notified. Not held or re-issued: the check already has its text.
 
 **What it still gets wrong**, always towards an extra notice: an item checked
-less often than Replicator keeps blobs (7 days) has no previous bytes left, so
-every move on an upgrade notifies. `both_changed` can't say how much of the
+weekly or less often has no previous bytes left (Replicator keeps blobs 7 days
+today), so every move on an upgrade notifies. `both_changed` can't say how much of the
 difference is the page's, and `change_detected` doesn't say an upgrade was
 involved.
 

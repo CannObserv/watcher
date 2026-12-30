@@ -188,7 +188,7 @@ nothing trims) and one warning per pass says `processor has not reached held pro
 way: a refused failure fact leaves one command with no reply, and a quiet
 period has no other fact to go on. A settled row whose apply never ran is
 re-deferred once per window, touching `updated_at` — never `fact_at`, the
-processor's own answer time.
+processor's own answer time. A comparison (#569, below) follows none of this.
 
 ### Processor-decided extraction (#326)
 
@@ -225,13 +225,53 @@ already closed decides nothing.
   `info.watch-events` (#369, [WATCH-EVENTS.md](WATCH-EVENTS.md)).
 
 **Option A** (D6, `extraction_change`) runs on every change.
-Bound spec moved → notify with a `NOTE:` line (`extraction_changed = "spec"`).
+Bound spec moved → notify, labelled (`extraction_changed = "spec"`).
 Only the extractor moved — against **`WatchedItem.processor_version`**, read
-before the outcome refreshes it → the revision is written and announced,
-nobody is notified, `check.rebaselined` is audited. An equal digest refreshes
-the item's version only. NULL triggers neither; the column is **not
-backfilled** (a revision's version trails the installed one and would swallow
-the next real change). Residual: a re-baseline counts in `changes_today`.
+before the outcome refreshes it → the page and the extractor are both suspects,
+and a comparison decides (below). An equal digest refreshes the item's version
+only. NULL triggers neither; the column is **not backfilled** (a revision's
+version trails the installed one and would put the next real change in question).
+
+### A text that moves on a Processor upgrade (#569)
+
+Until #569 the extractor was always blamed: 13 of 107 moves in 20 days were
+re-baselined silently, some of them probably real changes. Now the **previous
+check's bytes** go through the new Processor (`src/workers/extractor_upgrade.py`):
+
+| Verdict | Found | Outcome |
+|---|---|---|
+| `same_bytes` | The raw bytes are the previous check's; nothing is sent | silent |
+| `extractor_only` | The previous bytes now give the new text | silent |
+| `page_changed` | They still give the previous text | notify |
+| `both_changed` | They give neither text, or none | notify |
+| `no_previous_run` | No stored run of the previous text | notify |
+| `previous_blob_expired` | Its `blob_expires_at` has passed (NULL is tried) | notify |
+| `comparison_failed` | Any terminal failure, or no answer in time | notify |
+
+- **Silent** is the old re-baseline: the revision is written and announced,
+  nobody is notified, `last_changed_at` stays, `check.rebaselined` is audited.
+  **Notify** is an ordinary change with no label. The verdict is in the journal
+  line and in the check's audit (`upgrade_verdict`) either way.
+- **The previous check** is the item's newest `SUCCEEDED` one with the previous
+  text, not the one that recorded the revision: bytes can change under a text.
+- **The comparison** is one `process_commands` row filed under the waiting
+  check, `compares_command_id` naming the command it decides: the previous
+  input and media type, the current spec. It chains no spec, re-fetches nothing
+  and never fails a check.
+- **The check stays `PROCESSING`** and nothing is written until it is answered,
+  so a check superseded meanwhile loses no change.
+- **Unanswered** `WATCHER_PROCESS_COMMAND_TIMEOUT_SECONDS` after it was issued,
+  published or not, it expires at the next reaper pass and the check closes,
+  notified. Not held or re-issued: the check already has its text.
+
+**What it still gets wrong**, always towards an extra notice: an item checked
+less often than Replicator keeps blobs (7 days) has no previous bytes left, so
+every move on an upgrade notifies. `both_changed` can't say how much of the
+difference is the page's, and `change_detected` doesn't say an upgrade was
+involved.
+
+Journal, after an upgrade:
+`journalctl -u watcher -o cat | grep -E 'under a new extractor|re-baselined'`.
 
 ### Reporting revisions on `content.revisions` (#253, #293)
 

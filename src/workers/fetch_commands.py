@@ -499,6 +499,8 @@ async def close_succeeded(
         extra["renewal_enqueued"] = True
     if result.rebaselined:
         extra["rebaselined"] = True
+    if result.upgrade_verdict is not None:
+        extra["upgrade_verdict"] = result.upgrade_verdict
     await _record_check_success(
         session,
         watched_item,

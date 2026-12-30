@@ -11,13 +11,17 @@ check has already closed (superseded, or given up on) decides nothing.
 * ``apply_process_fact`` — deferred by the ``content.derived`` consumer once a
   terminal fact has settled a row: an empty outcome with a spec left chains
   the next spec (D3); anything else ends the lineage. A dead-letter fails the
-  check as the processor's fault, not the spec's (#386).
+  check as the processor's fault, not the spec's (#386). A text that moved
+  under a new Processor version waits for one more answer first — the previous
+  check's bytes, re-extracted (#569, ``src.workers.extractor_upgrade``).
 * ``reap_process_commands`` — the backstop for silence, under #325's downtime
   rule: **no re-issue until the processor has read past a command** (one in the
   processor's group is not lost, and a re-issue only adds a duplicate to a
   stream that is never trimmed), a hard limit for the command that will never
   get a fact (CannObserv/processor#17), and a re-defer for a lost apply. A held
-  decisive command is *delay*, never failure: its item stays as it was.
+  decisive command is *delay*, never failure: its item stays as it was. A
+  comparison (#569) is neither held nor re-issued: unanswered at the timeout,
+  its check closes without it.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -39,6 +43,7 @@ from src.core.models.fetch_command import (
     FetchCommandStatus,
 )
 from src.core.models.process_command import (
+    OPEN_PROCESS_STATUSES,
     SETTLED_PROCESS_STATUSES,
     ProcessCommand,
     ProcessCommandStatus,
@@ -58,6 +63,7 @@ from src.core.process_commands import (
 from src.core.utils import format_utc_iso
 from src.core.validators import clear_validators
 from src.workers import bp
+from src.workers.extractor_upgrade import comparison_verdict, judge_upgrade
 from src.workers.fetch_commands import (
     close_succeeded,
     fail_blob_unreadable,
@@ -66,7 +72,12 @@ from src.workers.fetch_commands import (
     reissue_fetch_command,
     republish_status,
 )
-from src.workers.pipeline import BlobProvenance, ExtractionOutcome, apply_extraction_outcome
+from src.workers.pipeline import (
+    BlobProvenance,
+    ExtractionOutcome,
+    UpgradeVerdict,
+    apply_extraction_outcome,
+)
 from src.workers.process_issue import persist_and_publish
 from src.workers.retry import APPLY_RETRY
 
@@ -133,7 +144,8 @@ async def apply_process_fact(command_id: str, bus_client=None) -> dict:
     An empty outcome with a spec left is the fallback loop's next turn (D3):
     a fresh command for spec[i+1] under the same intent, from the item's
     *current* specs — the residual is a spec edit landing mid-chain. Empty on
-    the last spec ends the lineage like any other answer.
+    the last spec ends the lineage like any other answer. A comparison (#569)
+    asks about one spec, so its empty answer chains nothing.
     """
     async with get_session_factory()() as session:
         row = await session.get(ProcessCommand, command_id)
@@ -160,7 +172,11 @@ async def apply_process_fact(command_id: str, bus_client=None) -> dict:
             await session.commit()
             return {"skipped": True, "reason": "check_closed"}
 
-        if row.status == ProcessCommandStatus.COMPLETED and row.empty:
+        if (
+            row.compares_command_id is None
+            and row.status == ProcessCommandStatus.COMPLETED
+            and row.empty
+        ):
             watched_item = await session.get(WatchedItem, row.watched_item_id)
             specs = (watched_item.source_specs or []) if watched_item is not None else []
             next_index = row.spec_index + 1
@@ -201,6 +217,41 @@ def derived_outcome(row: ProcessCommand) -> ExtractionOutcome:
     )
 
 
+async def _close_with_text(
+    session: AsyncSession,
+    watched_item: WatchedItem,
+    fetch: FetchCommand,
+    outcome: ExtractionOutcome,
+    *,
+    upgrade: UpgradeVerdict | None,
+    now: datetime,
+) -> dict:
+    """Apply the text a check derived to the item's history and close it ``SUCCEEDED``."""
+    result = await apply_extraction_outcome(
+        session,
+        watched_item,
+        outcome,
+        blob=BlobProvenance(
+            command_id=fetch.command_id,
+            blob_uri=fetch.blob_uri,
+            source_media_type=fetch.media_type,
+            blob_expires_at=fetch.blob_expires_at,
+            blob_fingerprint=fetch.content_fingerprint,
+        ),
+        upgrade=upgrade,
+    )
+    await close_succeeded(
+        session, watched_item, fetch, result, now=now, audit_extra={"source": "processor"}
+    )
+    return {
+        "applied": True,
+        "changed": result.changed,
+        "baseline_established": result.baseline_established,
+        "renewal_enqueued": result.renewal_enqueued,
+        "rebaselined": result.rebaselined,
+    }
+
+
 async def _decide(
     session: AsyncSession,
     row: ProcessCommand,
@@ -215,9 +266,13 @@ async def _decide(
 
     * a newer occasion for the item has already closed → ``SUPERSEDED``, nothing
       written (the blob leg's ordering guard, on the derived leg);
+    * a comparison's end, answered or not (#569) → the check it was asked for
+      closes ``SUCCEEDED`` on **its own** text, the comparison being only the
+      verdict on it;
     * derived text → the history comparison and Option A
       (``apply_extraction_outcome``), with the raw blob's provenance from the
-      fetch fact; the row closes ``SUCCEEDED``;
+      fetch fact; the row closes ``SUCCEEDED``. Under a new Processor version a
+      moved text may first need a comparison, and the check stays open for it;
     * ``input_unreadable`` → the bytes are gone, not judged: re-fetch in full
       (#361), capped at ``WATCHER_FETCH_MAX_REISSUES`` across both legs (#275);
     * ``dead_lettered`` → the processor's escape cap (#386): nothing was
@@ -249,29 +304,24 @@ async def _decide(
         )
         return {"skipped": True, "reason": "superseded"}
 
+    if row.compares_command_id is not None:
+        outcome = derived_outcome(await session.get(ProcessCommand, row.compares_command_id))
+        verdict = await comparison_verdict(session, watched_item, row, outcome)
+        return await _close_with_text(
+            session, watched_item, fetch, outcome, upgrade=verdict, now=now
+        )
+
     if row.status == ProcessCommandStatus.COMPLETED and not row.empty:
-        result = await apply_extraction_outcome(
-            session,
-            watched_item,
-            derived_outcome(row),
-            blob=BlobProvenance(
-                command_id=fetch.command_id,
-                blob_uri=fetch.blob_uri,
-                source_media_type=fetch.media_type,
-                blob_expires_at=fetch.blob_expires_at,
-                blob_fingerprint=fetch.content_fingerprint,
-            ),
+        outcome = derived_outcome(row)
+        judged = await judge_upgrade(session, watched_item, row, outcome, now=now)
+        if isinstance(judged, ProcessCommand):
+            # One commit with this row's ``applied_at``: the open check always
+            # has a command that will close it.
+            await persist_and_publish(session, judged, bus_client)
+            return {"comparing": judged.command_id}
+        return await _close_with_text(
+            session, watched_item, fetch, outcome, upgrade=judged, now=now
         )
-        await close_succeeded(
-            session, watched_item, fetch, result, now=now, audit_extra={"source": "processor"}
-        )
-        return {
-            "applied": True,
-            "changed": result.changed,
-            "baseline_established": result.baseline_established,
-            "renewal_enqueued": result.renewal_enqueued,
-            "rebaselined": result.rebaselined,
-        }
 
     if row.failure_reason == INPUT_UNREADABLE_REASON:
         # The lineage spans both legs: whichever re-issued more is the count.
@@ -430,6 +480,10 @@ async def reap_process_commands(
       still ``pending_publish`` past it ends the same way: the bus never
       accepted it (CR 6).
 
+    A **comparison** (#569) follows none of that: unanswered a timeout after it
+    was issued, published or not, it expires and its check closes on the text it
+    already has, notified. Holding it would only delay the notice.
+
     A settled row whose apply never ran (job lost, retries exhausted) gets the
     apply re-deferred, once per window: ``updated_at`` is touched to start the
     window again, never ``fact_at``, which is the processor's own record of when
@@ -445,8 +499,41 @@ async def reap_process_commands(
     owns_session = session is None
     ctx = get_session_factory()() if owns_session else None
     db = await ctx.__aenter__() if owns_session else session
-    reissued, capped, hard_limited, held, reapplied = 0, 0, 0, 0, 0
+    reissued, capped, hard_limited, held, reapplied, comparisons_expired = 0, 0, 0, 0, 0, 0
     try:
+        unanswered = list(
+            (
+                await db.execute(
+                    select(ProcessCommand)
+                    .where(
+                        ProcessCommand.status.in_(OPEN_PROCESS_STATUSES),
+                        ProcessCommand.compares_command_id.is_not(None),
+                        ProcessCommand.issued_at < cutoff,
+                    )
+                    .order_by(ProcessCommand.issued_at)
+                    .limit(batch_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in unanswered:
+            await db.refresh(row, with_for_update=True)  # CR 2, as below
+            if row.status not in OPEN_PROCESS_STATUSES:
+                continue
+            logger.warning(
+                "comparison never answered — closing its check without one",
+                extra={"command_id": row.command_id, "issued_at": format_utc_iso(row.issued_at)},
+            )
+            row.status = ProcessCommandStatus.EXPIRED
+            row.applied_at = now
+            fetch = await db.get(FetchCommand, row.fetch_command_id)
+            if fetch is not None and fetch.status == FetchCommandStatus.PROCESSING:
+                await _decide(db, row, fetch, now=now, bus_client=bus_client)
+            else:
+                await db.commit()
+            comparisons_expired += 1
+
         latest_fact = (await db.execute(select(func.max(ProcessCommand.fact_at)))).scalar()
         # The newest command the processor has answered, by publish time. The
         # stream is read in order, so anything published before it and still
@@ -465,6 +552,7 @@ async def reap_process_commands(
                     select(ProcessCommand)
                     .where(
                         ProcessCommand.status == ProcessCommandStatus.IN_FLIGHT,
+                        ProcessCommand.compares_command_id.is_(None),
                         last_signal < cutoff,
                     )
                     .order_by(last_signal)
@@ -516,6 +604,7 @@ async def reap_process_commands(
                     select(ProcessCommand)
                     .where(
                         ProcessCommand.status == ProcessCommandStatus.PENDING_PUBLISH,
+                        ProcessCommand.compares_command_id.is_(None),
                         ProcessCommand.issued_at < hard_cutoff,
                     )
                     .order_by(ProcessCommand.issued_at)
@@ -580,8 +669,9 @@ async def reap_process_commands(
             "hard_limited": hard_limited,
             "held": held,
             "reapplied": reapplied,
+            "comparisons_expired": comparisons_expired,
         }
-        if reissued or capped or hard_limited or reapplied:
+        if reissued or capped or hard_limited or reapplied or comparisons_expired:
             logger.info("reaped stalled process commands", extra=result)
         return result
     finally:

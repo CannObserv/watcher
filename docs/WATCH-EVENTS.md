@@ -17,7 +17,7 @@ ULID, and the payload keeps it verbatim.
 
 | Fact | Staged in | When |
 |---|---|---|
-| `change_detected` | `apply_extraction_outcome` (`src/workers/pipeline.py`) | A content change: the fingerprint moved and Option A did not call it a re-baseline |
+| `change_detected` | `apply_extraction_outcome` (`src/workers/pipeline.py`) | A content change: the fingerprint moved, and no comparison put it down to a Processor upgrade alone (#569, [CONTENT-PIPELINE.md](CONTENT-PIPELINE.md)) |
 | `watch_error` | `record_check_failure` (`src/workers/fetch_commands.py`) | The edge **into** ERROR from any other health, `unknown` included |
 | `watch_recovered` | `_record_check_success` (same file) | ERROR → OK |
 

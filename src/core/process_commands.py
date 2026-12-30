@@ -8,7 +8,8 @@ This module is the issuer half, built to ``fetch_commands``' discipline:
 * **A fresh ``command_id`` per (blob, spec) occasion.** One ``source_spec`` per
   command (design D3), so the spec fallback loop is a chain of commands under
   one ``intent_id`` — ``chain_process_command`` — and a reaper re-issue is
-  another — ``reissue_process_command``.
+  another — ``reissue_process_command``. A third shape re-extracts an earlier
+  check's bytes to decide an upgrade's move — ``create_comparison_command``.
 * **Persist-before-publish.** ``create_process_command`` writes the row for the
   caller to commit before any XADD; a crash in between leaves
   ``pending_publish`` for the sweep, which republishes from the row alone. So
@@ -234,6 +235,37 @@ async def reissue_process_command(
     )
     session.add(row)
     return row
+
+
+async def create_comparison_command(
+    session: AsyncSession, row: ProcessCommand, previous: ProcessCommand, *, now: datetime
+) -> ProcessCommand:
+    """Re-extract ``previous``'s bytes to decide what ``row``'s answer means (#569).
+
+    The previous check's input as it was dispatched then, under the spec
+    ``row`` bound, so the Processor is the only thing that differs from that
+    check. Filed under ``row``'s occasion: that check waits on the answer.
+    """
+    command = _checked(
+        ProcessCommand(
+            command_id=str(ULID()),
+            intent_id=row.intent_id,
+            fetch_command_id=row.fetch_command_id,
+            watched_item_id=row.watched_item_id,
+            compares_command_id=row.command_id,
+            info_source_id=row.info_source_id,
+            input_uri=previous.input_uri,
+            input_digest=previous.input_digest,
+            spec_index=row.spec_index,
+            source_spec=row.source_spec,
+            media_type=previous.media_type,
+            status=ProcessCommandStatus.PENDING_PUBLISH,
+            issued_at=now,
+            reissue_count=0,
+        )
+    )
+    session.add(command)
+    return command
 
 
 async def publish_process_command(

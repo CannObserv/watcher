@@ -440,6 +440,59 @@ async def _decisive(
     return row
 
 
+OLD_VERSION = "0.19.7+1"
+NEW_VERSION = "0.20.0+1"
+PREVIOUS_RAW = "62" * 32
+THIRD_DIGEST = "sha256:" + "cd" * 32
+
+
+async def _previous_check(
+    db_session, item, *, raw_digest=PREVIOUS_RAW, output_digest=DIGEST, age_days=1, **fetch_over
+) -> ProcessCommand:
+    """An applied check of ``item`` whose text was ``output_digest``."""
+    issued_at = datetime.now(UTC) - timedelta(days=age_days)
+    fetch = await create_fetch_command(db_session, item, now=issued_at)
+    fetch.status = FetchCommandStatus.SUCCEEDED
+    fetch.fact_at = fetch.applied_at = issued_at
+    fetch.content_fingerprint = raw_digest
+    fetch.blob_uri = f"gs://co-gcs-blobs/blobs/{raw_digest}.bin"
+    fetch.blob_expires_at = issued_at + timedelta(days=7)
+    for key, value in fetch_over.items():
+        setattr(fetch, key, value)
+    await db_session.flush()
+    run = await create_process_command(db_session, fetch, item, now=issued_at)
+    run.published_at = run.applied_at = issued_at
+    for key, value in _completed(output_digest=output_digest, fact_at=issued_at).items():
+        setattr(run, key, value)
+    await db_session.flush()
+    return run
+
+
+async def _upgraded(db_session, *, previous=True, previous_over=None, **over):
+    """A check whose text moved (DIGEST -> OTHER_DIGEST) under a new Processor
+    version (#569). Returns the settled command, its item and the previous run."""
+    row = await _decisive(
+        db_session,
+        **_completed(output_digest=OTHER_DIGEST, processor_version=NEW_VERSION),
+        **over,
+    )
+    item = await db_session.get(WatchedItem, row.watched_item_id)
+    db_session.add(
+        ChangeRevision(
+            watched_item_id=item.id,
+            content_fingerprint=DIGEST,
+            captured_at=datetime.now(UTC) - timedelta(days=1),
+            content_size_bytes=10,
+            schema_version=1,
+            processor_version=OLD_VERSION,
+        )
+    )
+    item.processor_version = OLD_VERSION
+    run = await _previous_check(db_session, item, **(previous_over or {})) if previous else None
+    await db_session.flush()
+    return row, item, run
+
+
 def _spy_change_fact(monkeypatch) -> MagicMock:
     """Spy on the ``change_detected`` fact the decisive path stages (#369).
 
@@ -667,34 +720,6 @@ class TestDecisiveApply:
         assert sync.blob_uri == (await self._fetch(db_session, row)).blob_uri
         assert sync.blob_fingerprint == RAW_DIGEST
         assert sync.source_media_type == "text/html"
-
-    async def test_a_processor_upgrade_alone_re_baselines(self, db_session, monkeypatch):
-        row = await _decisive(
-            db_session, **_completed(output_digest=OTHER_DIGEST, processor_version="0.20.0+1")
-        )
-        item = await self._item(db_session, row)
-        db_session.add(
-            ChangeRevision(
-                watched_item_id=item.id,
-                content_fingerprint=DIGEST,
-                captured_at=datetime.now(UTC) - timedelta(days=1),
-                content_size_bytes=10,
-                schema_version=1,
-                processor_version="0.19.7+1",
-            )
-        )
-        item.processor_version = "0.19.7+1"
-        await db_session.flush()
-        _wire(db_session, monkeypatch)
-        change = _spy_change_fact(monkeypatch)
-
-        result = await apply_process_fact(row.command_id)
-
-        assert result["rebaselined"] is True
-        change.assert_not_called()
-        assert len(await _audits(db_session, EventType.CHECK_REBASELINED)) == 1
-        (event,) = await _audits(db_session, EventType.CHECK_SNAPSHOT_CREATED)
-        assert event.payload["rebaselined"] is True
 
     async def test_empty_on_the_last_spec_is_an_extraction_failure(self, db_session, monkeypatch):
         row = await _decisive(
@@ -1327,11 +1352,6 @@ class TestWatchEventFacts:
         [
             pytest.param(_completed(), None, id="baseline"),
             pytest.param(_completed(), DIGEST, id="renewal"),
-            pytest.param(
-                _completed(output_digest=OTHER_DIGEST, processor_version="0.20.0+1"),
-                DIGEST,
-                id="rebaseline",
-            ),
         ],
     )
     async def test_no_content_change_commits_no_fact(self, db_session, monkeypatch, fields, prior):
@@ -1522,3 +1542,275 @@ class TestCommandedCheckRepublish:
 
         assert result["reason"] == "superseded"
         republish.assert_awaited_once()
+
+
+class TestExtractorUpgrade:
+    """#569: a text that moved under a new Processor version is compared, not
+    assumed. The previous bytes go through the new Processor, and only the same
+    new text — or the same bytes to begin with — says the extractor did it.
+    """
+
+    async def _comparison(self, db_session, row) -> ProcessCommand:
+        stmt = select(ProcessCommand).where(ProcessCommand.compares_command_id == row.command_id)
+        return (await db_session.execute(stmt)).scalar_one()
+
+    async def _fetch(self, db_session, row) -> FetchCommand:
+        return await db_session.get(FetchCommand, row.fetch_command_id)
+
+    async def _asked(self, db_session, monkeypatch, **over):
+        """The check up to the point where its comparison is on the bus."""
+        row, item, run = await _upgraded(db_session, **over)
+        _wire(db_session, monkeypatch)
+        change = _spy_change_fact(monkeypatch)
+        client = fakeredis.FakeAsyncRedis()
+        await apply_process_fact(row.command_id, bus_client=client)
+        return row, item, run, await self._comparison(db_session, row), change, client
+
+    async def _settle(self, db_session, command, **fields):
+        for key, value in fields.items():
+            setattr(command, key, value)
+        await db_session.flush()
+
+    async def _notified(self, db_session, item, change, verdict):
+        change.assert_called_once()
+        assert change.call_args.kwargs["extraction_changed"] is None
+        assert item.last_changed_at is not None
+        assert item.processor_version == NEW_VERSION
+        assert await _audits(db_session, EventType.CHECK_REBASELINED) == []
+        (event,) = await _audits(db_session, EventType.CHECK_SNAPSHOT_CREATED)
+        assert event.payload["changed"] is True
+        assert event.payload["upgrade_verdict"] == verdict
+
+    async def _silent(self, db_session, item, change, verdict):
+        change.assert_not_called()
+        assert item.last_changed_at is None
+        assert item.processor_version == NEW_VERSION
+        (event,) = await _audits(db_session, EventType.CHECK_REBASELINED)
+        assert event.payload["verdict"] == verdict
+        (event,) = await _audits(db_session, EventType.CHECK_SNAPSHOT_CREATED)
+        assert event.payload["rebaselined"] is True
+        assert event.payload["upgrade_verdict"] == verdict
+
+    async def test_different_bytes_are_re_extracted_before_anything_is_decided(
+        self, db_session, monkeypatch
+    ):
+        row, item, run, asked, change, client = await self._asked(db_session, monkeypatch)
+
+        # The previous bytes, as they were dispatched then, under the spec that
+        # bound now.
+        assert (asked.input_uri, asked.input_digest) == (run.input_uri, PREVIOUS_RAW)
+        assert asked.media_type == run.media_type
+        assert (asked.source_spec, asked.spec_index) == (row.source_spec, row.spec_index)
+        assert asked.fetch_command_id == row.fetch_command_id
+        assert asked.command_id != row.command_id
+        assert asked.status == ProcessCommandStatus.IN_FLIGHT
+        assert await client.xlen("content.process") == 1
+        # Nothing is decided: the check is open and the history untouched.
+        assert row.applied_at is not None
+        assert (await self._fetch(db_session, row)).status == FetchCommandStatus.PROCESSING
+        assert len(await _revisions(db_session, item.id)) == 1
+        assert item.processor_version == OLD_VERSION
+        assert await _audits(db_session, EventType.CHECK_SNAPSHOT_CREATED) == []
+        change.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("answer", "verdict"),
+        [
+            pytest.param(_completed(output_digest=DIGEST), "page_changed", id="previous-text"),
+            pytest.param(_completed(output_digest=THIRD_DIGEST), "both_changed", id="neither"),
+            pytest.param(_empty(), "both_changed", id="no-text"),
+            pytest.param(_failed("input_unreadable"), "comparison_failed", id="blob-gone"),
+            pytest.param(_failed("extraction_error"), "comparison_failed", id="refused"),
+            pytest.param(_failed("dead_lettered"), "comparison_failed", id="dead-lettered"),
+        ],
+    )
+    async def test_an_answer_that_is_not_the_new_text_notifies(
+        self, db_session, monkeypatch, answer, verdict
+    ):
+        row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(db_session, asked, **answer)
+
+        result = await apply_process_fact(asked.command_id, bus_client=client)
+
+        assert result["changed"] is True
+        await self._notified(db_session, item, change, verdict)
+        fetch = await self._fetch(db_session, row)
+        assert fetch.status == FetchCommandStatus.SUCCEEDED
+        # A failed comparison is never the check's failure, and it neither
+        # chains a spec nor re-fetches.
+        assert item.health_status == WatchHealthStatus.OK
+        assert await client.xlen("content.process") == 1
+        assert await client.xlen("content.fetch") == 0
+        # What is recorded is this check's text and bytes, not the comparison's.
+        *_, latest = await _revisions(db_session, item.id)
+        assert latest.content_fingerprint == OTHER_DIGEST
+        sync = (
+            await db_session.execute(
+                select(PendingArchiverSync).where(PendingArchiverSync.watched_item_id == item.id)
+            )
+        ).scalar_one()
+        assert sync.blob_fingerprint == RAW_DIGEST
+
+    async def test_the_new_text_from_the_previous_bytes_re_baselines(self, db_session, monkeypatch):
+        row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(
+            db_session, asked, **_completed(output_digest=OTHER_DIGEST, processor_version="x")
+        )
+
+        result = await apply_process_fact(asked.command_id, bus_client=client)
+
+        assert result["rebaselined"] is True
+        await self._silent(db_session, item, change, "extractor_only")
+        assert (await self._fetch(db_session, row)).status == FetchCommandStatus.SUCCEEDED
+
+    async def _decided_at_once(self, db_session, monkeypatch, **over):
+        row, item, _run = await _upgraded(db_session, **over)
+        _wire(db_session, monkeypatch)
+        change = _spy_change_fact(monkeypatch)
+        client = fakeredis.FakeAsyncRedis()
+        await apply_process_fact(row.command_id, bus_client=client)
+        assert await client.xlen("content.process") == 0
+        assert (await self._fetch(db_session, row)).status == FetchCommandStatus.SUCCEEDED
+        return item, change
+
+    async def test_identical_bytes_re_baseline_without_asking(self, db_session, monkeypatch):
+        item, change = await self._decided_at_once(
+            db_session, monkeypatch, previous_over={"raw_digest": RAW_DIGEST}
+        )
+        await self._silent(db_session, item, change, "same_bytes")
+
+    async def test_no_stored_run_notifies(self, db_session, monkeypatch):
+        item, change = await self._decided_at_once(db_session, monkeypatch, previous=False)
+        await self._notified(db_session, item, change, "no_previous_run")
+
+    async def test_an_expired_previous_blob_notifies(self, db_session, monkeypatch):
+        expired = datetime.now(UTC) - timedelta(minutes=1)
+        item, change = await self._decided_at_once(
+            db_session, monkeypatch, previous_over={"blob_expires_at": expired}
+        )
+        await self._notified(db_session, item, change, "previous_blob_expired")
+
+    async def test_an_unknown_horizon_is_tried(self, db_session, monkeypatch):
+        """NULL is unknown, not expired: the processor says if the blob is gone."""
+        *_, asked, _change, _client = await self._asked(
+            db_session, monkeypatch, previous_over={"blob_expires_at": None}
+        )
+        assert asked.status == ProcessCommandStatus.IN_FLIGHT
+
+    async def test_the_newest_run_of_the_previous_text_is_the_one_compared(
+        self, db_session, monkeypatch
+    ):
+        """The bytes can change while the text does not: the run that first
+        recorded the revision may hold bytes several fetches old. A superseded
+        run, another text's, and an earlier comparison are not candidates."""
+        row, item, run = await _upgraded(db_session)
+        await _previous_check(db_session, item, raw_digest="63" * 32, age_days=5)
+        await _previous_check(
+            db_session, item, raw_digest="64" * 32, output_digest=THIRD_DIGEST, age_days=0.5
+        )
+        await _previous_check(
+            db_session,
+            item,
+            raw_digest="65" * 32,
+            age_days=0.4,
+            status=FetchCommandStatus.SUPERSEDED,
+        )
+        earlier = await _previous_check(db_session, item, raw_digest="66" * 32, age_days=0.3)
+        earlier.compares_command_id = run.command_id
+        await db_session.flush()
+        _wire(db_session, monkeypatch)
+
+        await apply_process_fact(row.command_id, bus_client=fakeredis.FakeAsyncRedis())
+
+        assert (await self._comparison(db_session, row)).input_digest == PREVIOUS_RAW
+
+    async def test_a_comparison_of_a_superseded_check_decides_nothing(
+        self, db_session, monkeypatch
+    ):
+        """The newer check compared against the same previous text, so no change
+        is lost by dropping this one."""
+        row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        newer = await create_fetch_command(
+            db_session, item, now=datetime.now(UTC) + timedelta(minutes=1)
+        )
+        newer.status = FetchCommandStatus.SUCCEEDED
+        newer.applied_at = datetime.now(UTC)
+        await self._settle(db_session, asked, **_completed(output_digest=DIGEST))
+
+        result = await apply_process_fact(asked.command_id, bus_client=client)
+
+        assert result == {"skipped": True, "reason": "superseded"}
+        change.assert_not_called()
+        assert len(await _revisions(db_session, item.id)) == 1
+
+    @pytest.mark.parametrize(
+        "status", [ProcessCommandStatus.IN_FLIGHT, ProcessCommandStatus.PENDING_PUBLISH]
+    )
+    async def test_an_unanswered_comparison_notifies_at_the_timeout(
+        self, db_session, monkeypatch, status
+    ):
+        """No re-issue and no hold, processor up or down: this check's text is
+        already known, so waiting could only delay the notice."""
+        row, item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(
+            db_session, asked, status=status, issued_at=datetime.now(UTC) - timedelta(hours=1)
+        )
+
+        result = await reap_process_commands(session=db_session, bus_client=client)
+
+        assert result["comparisons_expired"] == 1
+        assert result["reissued"] == result["held"] == result["hard_limited"] == 0
+        assert asked.status == ProcessCommandStatus.EXPIRED
+        assert asked.applied_at is not None
+        assert item.health_status == WatchHealthStatus.OK
+        assert (await self._fetch(db_session, row)).status == FetchCommandStatus.SUCCEEDED
+        assert await client.xlen("content.process") == 1
+        await self._notified(db_session, item, change, "comparison_failed")
+
+    async def test_a_fresh_comparison_is_left_alone(self, db_session, monkeypatch):
+        *_, asked, change, client = await self._asked(db_session, monkeypatch)
+
+        result = await reap_process_commands(session=db_session, bus_client=client)
+
+        assert result["comparisons_expired"] == 0
+        assert asked.status == ProcessCommandStatus.IN_FLIGHT
+        change.assert_not_called()
+
+    async def test_an_expired_comparison_of_a_closed_check_just_closes(
+        self, db_session, monkeypatch
+    ):
+        row, _item, _run, asked, change, client = await self._asked(db_session, monkeypatch)
+        (await self._fetch(db_session, row)).status = FetchCommandStatus.SUPERSEDED
+        await self._settle(db_session, asked, issued_at=datetime.now(UTC) - timedelta(hours=1))
+
+        result = await reap_process_commands(session=db_session, bus_client=client)
+
+        assert result["comparisons_expired"] == 1
+        assert asked.status == ProcessCommandStatus.EXPIRED
+        change.assert_not_called()
+
+    async def test_the_next_upgrade_compares_the_check_not_its_comparison(
+        self, db_session, monkeypatch
+    ):
+        """End to end across two upgrades: the first re-baselines, and the
+        second compares against the first's own bytes, though the comparison
+        produced the same text from older ones."""
+        _row, item, _run, asked, _change, client = await self._asked(db_session, monkeypatch)
+        await self._settle(db_session, asked, **_completed(output_digest=OTHER_DIGEST))
+        await apply_process_fact(asked.command_id, bus_client=client)
+
+        now = datetime.now(UTC)
+        fetch = await create_fetch_command(db_session, item, now=now)
+        fetch.status = FetchCommandStatus.PROCESSING
+        fetch.content_fingerprint = "67" * 32
+        fetch.blob_uri = f"gs://co-gcs-blobs/blobs/{'67' * 32}.bin"
+        await db_session.flush()
+        second = await create_process_command(db_session, fetch, item, now=now)
+        await self._settle(
+            db_session,
+            second,
+            **_completed(output_digest=THIRD_DIGEST, processor_version="0.21.0+1"),
+        )
+        await apply_process_fact(second.command_id, bus_client=client)
+
+        assert (await self._comparison(db_session, second)).input_digest == RAW_DIGEST

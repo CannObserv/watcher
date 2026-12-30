@@ -40,8 +40,9 @@ class EventType:
     # bus-mode counterpart of "a check started"; closed by the apply-side events.
     CHECK_COMMAND_ISSUED = "check.command_issued"
     # #326, Option A (D6): the fingerprint moved because the extractor did —
-    # a new processor version, the spec unchanged — so the revision is
-    # recorded and announced, and nobody is notified.
+    # a new processor version, the spec unchanged, and since #569 the previous
+    # bytes giving the new text too (the payload's ``verdict``) — so the
+    # revision is recorded and announced, and nobody is notified.
     CHECK_REBASELINED = "check.rebaselined"
     DOMAIN_DEACTIVATED = "domain.deactivated"
     DOMAIN_ACTIVATED = "domain.activated"

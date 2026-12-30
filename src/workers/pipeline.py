@@ -145,6 +145,9 @@ class WatchedItemResult:
     # a revision was written and announced but nobody was notified. Never set
     # beside `changed`.
     rebaselined: bool = False
+    # What decided a move under a new extractor (#569), whichever way it went.
+    # None on every other outcome.
+    upgrade_verdict: "UpgradeVerdict | None" = None
 
 
 class ExtractionChange(enum.StrEnum):
@@ -152,6 +155,24 @@ class ExtractionChange(enum.StrEnum):
 
     SPEC = "spec"
     PROCESSOR = "processor"
+
+
+class UpgradeVerdict(enum.StrEnum):
+    """What moved a text that differs on the first check under a new extractor
+    (#569) — ``src.workers.extractor_upgrade`` reaches it."""
+
+    SAME_BYTES = "same_bytes"  # the page's bytes are the previous check's
+    EXTRACTOR_ONLY = "extractor_only"  # the previous bytes now give the new text
+    PAGE_CHANGED = "page_changed"  # they still give the previous text
+    BOTH_CHANGED = "both_changed"  # they give neither, or no text
+    NO_PREVIOUS_RUN = "no_previous_run"  # no stored run of the previous text
+    PREVIOUS_BLOB_EXPIRED = "previous_blob_expired"  # its bytes are gone
+    COMPARISON_FAILED = "comparison_failed"  # refused, failed or never answered
+
+
+# The two that prove the page did not change. Every other move is notified: a
+# missed change is the defect, an extra notice is not (#569).
+SILENT_VERDICTS = frozenset({UpgradeVerdict.SAME_BYTES, UpgradeVerdict.EXTRACTOR_ONLY})
 
 
 def extraction_change(
@@ -164,8 +185,8 @@ def extraction_change(
 
     * The spec that bound moved → ``SPEC``: notify, labelled. Checked first,
       because re-baselining a spec edit would mask a coincident page change.
-    * The extractor moved, the spec did not → ``PROCESSOR``: re-baseline
-      silently.
+    * The extractor moved, the spec did not → ``PROCESSOR``: either may have
+      moved the text, so an ``UpgradeVerdict`` decides (#569).
     * Otherwise ``None``: a content change, notified as ever.
 
     Spec identity is compared against the previous **revision**. Processor
@@ -188,6 +209,38 @@ def extraction_change(
     ):
         return ExtractionChange.PROCESSOR
     return None
+
+
+async def _latest_revision(
+    session: AsyncSession, watched_item: WatchedItem
+) -> ChangeRevision | None:
+    return (
+        await session.execute(
+            select(ChangeRevision)
+            .where(ChangeRevision.watched_item_id == watched_item.id)
+            .order_by(ChangeRevision.captured_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def upgrade_in_question(
+    session: AsyncSession, watched_item: WatchedItem, outcome: ExtractionOutcome
+) -> ChangeRevision | None:
+    """The revision ``outcome`` moved from under a new extractor, or ``None``.
+
+    Not ``None`` means the page and the extractor are both suspects, and
+    ``apply_extraction_outcome`` needs an ``UpgradeVerdict`` to tell them apart
+    (#569). Reads only; call it before the apply, which moves the item's
+    ``processor_version``.
+    """
+    last_rev = await _latest_revision(session, watched_item)
+    if last_rev is None or last_rev.content_fingerprint == outcome.content_fingerprint:
+        return None
+    change = extraction_change(
+        last_rev, outcome, known_processor_version=watched_item.processor_version
+    )
+    return last_rev if change is ExtractionChange.PROCESSOR else None
 
 
 async def _renew_blob_reference(
@@ -288,6 +341,7 @@ async def apply_extraction_outcome(
     outcome: ExtractionOutcome,
     *,
     blob: BlobProvenance,
+    upgrade: UpgradeVerdict | None = None,
 ) -> WatchedItemResult:
     """Compare one outcome against the item's history and act on it.
 
@@ -300,11 +354,11 @@ async def apply_extraction_outcome(
        reference (#293). For a baseline recorded before #367 this is
        Archiver's first observation of it, under a fresh reference.
     c. Changed: insert a new ChangeRevision, enqueue PendingArchiverSync, then
-       Option A (``extraction_change``): an extractor-only move writes
-       ``CHECK_REBASELINED`` and stages nothing; anything else stages one
-       ``change_detected`` fact (#369), labelled when the spec moved, for
-       Archiver to notify from (#376). Only this branch stages one: a
-       baseline, a cache hit and a re-baseline are not content changes.
+       Option A (``extraction_change``): a move ``upgrade`` puts down to the
+       extractor writes ``CHECK_REBASELINED`` and stages nothing; anything
+       else stages one ``change_detected`` fact (#369), labelled when the spec
+       moved, for Archiver to notify from (#376). Only this branch stages one:
+       a baseline, a cache hit and a re-baseline are not content changes.
 
     ``last_changed_at`` is updated on a content change; ``last_checked_at``
     and ``health_status`` are the caller's (``close_succeeded``). ``blob``
@@ -313,19 +367,16 @@ async def apply_extraction_outcome(
     ``watched_item.processor_version`` is read as the comparison base and then
     set to the outcome's, on every branch: an unchanged outcome under a new
     extractor teaches the item that version without a revision.
+
+    ``upgrade`` is the verdict on a move ``upgrade_in_question`` named, and is
+    read for no other. ``None`` there notifies, as every verdict outside
+    ``SILENT_VERDICTS`` does: silence has to be proved (#569).
     """
     now = datetime.now(UTC)
     known_processor_version = watched_item.processor_version
     watched_item.processor_version = outcome.processor_version
 
-    last_rev = (
-        await session.execute(
-            select(ChangeRevision)
-            .where(ChangeRevision.watched_item_id == watched_item.id)
-            .order_by(ChangeRevision.captured_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
+    last_rev = await _latest_revision(session, watched_item)
 
     if last_rev is None:
         # First run: establish baseline — announced, nobody notified. Archiver
@@ -395,12 +446,14 @@ async def apply_extraction_outcome(
     )
 
     change = extraction_change(last_rev, outcome, known_processor_version=known_processor_version)
-    if change is ExtractionChange.PROCESSOR:
-        # Option A (D6): the extractor moved and the spec did not. The revision
-        # stands — it is the baseline the next outcome compares against, and
-        # Archiver records it like any other — but nothing is sent, and the
-        # change clock stays where the last *content* change left it. Accepted
-        # residual: a real change coincident with the upgrade is absorbed.
+    # Of use only to a move in question; anything else has no verdict to record.
+    verdict = upgrade if change is ExtractionChange.PROCESSOR else None
+    if verdict in SILENT_VERDICTS:
+        # Option A (D6): the extractor moved the text and the page did not
+        # (#569). The revision stands — it is the baseline the next outcome
+        # compares against, and Archiver records it like any other — but nothing
+        # is sent, and the change clock stays where the last *content* change
+        # left it.
         audit(
             session,
             EventType.CHECK_REBASELINED,
@@ -410,6 +463,7 @@ async def apply_extraction_outcome(
             content_fingerprint=outcome.content_fingerprint,
             previous_processor_version=known_processor_version,
             processor_version=outcome.processor_version,
+            verdict=verdict,
         )
         logger.info(
             "extractor change moved the fingerprint — re-baselined without notifying",
@@ -418,9 +472,22 @@ async def apply_extraction_outcome(
                 "change_revision_id": str(rev.id),
                 "previous_processor_version": known_processor_version,
                 "processor_version": outcome.processor_version,
+                "verdict": verdict,
             },
         )
-        return WatchedItemResult(rebaselined=True)
+        return WatchedItemResult(rebaselined=True, upgrade_verdict=verdict)
+
+    if change is ExtractionChange.PROCESSOR:
+        logger.info(
+            "text moved under a new extractor — notifying as a content change",
+            extra={
+                "watched_item_id": str(watched_item.id),
+                "change_revision_id": str(rev.id),
+                "previous_processor_version": known_processor_version,
+                "processor_version": outcome.processor_version,
+                "verdict": verdict,
+            },
+        )
 
     # #349: the change before this one, the fact's ``previous_changed_at`` —
     # read before it is overwritten, since `last_changed_at` is about to be
@@ -440,8 +507,9 @@ async def apply_extraction_outcome(
         current_fingerprint=outcome.content_fingerprint,
         previous_text_uri=previous_text.uri if previous_text is not None else None,
         current_text_uri=outcome.text_uri,
-        extraction_changed=change.value if change is not None else None,
+        # The one label the wire has: an upgrade's move is an ordinary change.
+        extraction_changed=change.value if change is ExtractionChange.SPEC else None,
         previous_changed_at=previous_changed_at,
     )
 
-    return WatchedItemResult(changed=True)
+    return WatchedItemResult(changed=True, upgrade_verdict=verdict)

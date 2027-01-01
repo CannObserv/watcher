@@ -40,7 +40,7 @@ dev = [
     "anyio>=4.16.0,<5",
     # In-memory Redis for the bus producer and consumer tests (#245); mirrors
     # replicator's test harness so both ends of a stream test alike.
-    "fakeredis>=2.42.0,<3",
+    "fakeredis>=2.42.1,<3",
     # Imported directly by tests/test_dependency_extras.py; declared rather than
     # relied on as a transitive of procrastinate (#242).
     "packaging>=26.4,<27",
